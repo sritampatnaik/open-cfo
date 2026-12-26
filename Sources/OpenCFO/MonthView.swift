@@ -13,6 +13,10 @@ struct MonthView: View {
             let layout = compact ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))
             let overview = library.page == .overview
             let banks = banksByRow
+            // A non-overlay scrollbar takes space only when the list overflows.
+            // Reserve that gutter even when a search returns just one row.
+            let gutter = NSScroller.preferredScrollerStyle == .legacy
+                ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if overview {
@@ -45,6 +49,8 @@ struct MonthView: View {
                     }
                 }
                 .padding(.horizontal, compact ? 18 : 28).padding(.vertical, 22)
+                .frame(width: max(0, geometry.size.width - gutter))
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -78,8 +84,11 @@ struct MonthView: View {
                             }
                             .frame(height: 88, alignment: .bottom)
                             .opacity(key == library.month ? 1 : 0.58)
-                            Text(monthLabel(key).prefix(3))
+                            let month = String(monthLabel(key).prefix(3))
+                            let spansYears = history.first?.month.prefix(4) != history.last?.month.prefix(4)
+                            Text(spansYears ? "\(month) ’\(key.dropFirst(2).prefix(2))" : month)
                                 .font(.caption.weight(key == library.month ? .bold : .regular))
+                                .lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .frame(maxWidth: .infinity).contentShape(Rectangle())
                     }

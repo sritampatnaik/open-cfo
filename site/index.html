@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Open CFO for Mac</title>
-  <meta name="description" content="Review bank and credit card statements and track monthly spending locally on your Mac.">
+  <title>Open CFO for macOS, Windows and Linux</title>
+  <meta name="description" content="Review bank and credit card statements and track monthly spending locally on macOS, Windows and Linux.">
   <link rel="icon" type="image/svg+xml" href="mark.svg">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -20,8 +20,8 @@
     <section class="hero">
       <div>
         <p class="status">Early development</p>
-        <h1>Open CFO<br><em>for Mac</em></h1>
-        <p>Import bank and credit card PDFs, check your transactions and see monthly cash flow and spending. Your statements stay on your Mac.</p>
+        <h1>Open CFO</h1>
+        <p>Import bank and credit card PDFs, check your transactions and see monthly cash flow and spending. Your statements stay on your computer.</p>
         <a class="button" href="#build">Run from source <span aria-hidden="true">↓</span></a>
       </div>
       <img src="workspace.svg" width="720" height="540" alt="Illustration of the Open CFO sidebar, empty workspace and inspector.">
@@ -29,15 +29,16 @@
     <section id="build">
       <div>
         <h2>Run from source</h2>
-        <p>On macOS 14 or later, install Xcode 15 or newer or its Command Line Tools. Then run these commands in Terminal.</p>
+        <p>Install stable Rust and the build tools for Windows, Linux or macOS. Run the portable app with Cargo, or use <code>./scripts/run.sh</code> on macOS 14 or later for the native app with local OCR.</p>
+        <p><a href="https://github.com/sritampatnaik/open-cfo#run-from-source">Platform requirements <span aria-hidden="true">↗</span></a></p>
       </div>
       <pre><code>git clone https://github.com/<wbr>sritampatnaik/<wbr>open-cfo.git
 cd open-cfo
-./scripts/run.sh</code></pre>
+cargo run --locked -p open-cfo-desktop</code></pre>
     </section>
   </main>
   <footer>
-    <span>SwiftUI · AppKit · SQLite</span>
+    <span>Rust · SQLite · Local storage</span>
     <a href="https://github.com/sritampatnaik/open-cfo/blob/main/LICENSE">MIT License <span aria-hidden="true">↗</span></a>
   </footer>
 </body>

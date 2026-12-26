@@ -16,6 +16,11 @@ pub fn analyze(text: &str, key: &str) -> Result<Vec<Entry>> {
     if key.is_empty() || !key.bytes().all(|c| c.is_ascii_graphic()) {
         return Err(Error::Invalid("Enter a valid OpenAI API key."));
     }
+    if text.contains(key) {
+        return Err(Error::Invalid(
+            "Remove the API key from the statement text. Enter it only in the key field.",
+        ));
+    }
     if text.trim().is_empty() || text.len() > MAX_BYTES {
         return Err(Error::Invalid(
             "Review between 1 and 100,000 bytes of text.",
@@ -287,6 +292,7 @@ mod tests {
     #[test]
     fn rejects_missing_key_or_unreviewable_input_locally() {
         assert!(analyze("statement", " ").is_err());
+        assert!(analyze("statement with test-key pasted", "test-key").is_err());
         assert!(analyze("", "test").is_err());
         assert!(analyze(&"x".repeat(MAX_BYTES + 1), "test").is_err());
         assert!(analyze("a\u{202e}b", "test").is_err());

@@ -281,15 +281,24 @@ fn preview(statement: &Statement, lines: &[String]) -> String {
     static IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)\S+@\S+|(?:https?://|www\.)\S+|\b[a-z]{1,4}\d{5,}[a-z0-9]*\b|(?:\d{2,4}[ -]){2,}\d{2,4}\b|\d{4,}").unwrap()
     });
+    let header = format!(
+        "{} · {} · {} · {} to {}\n",
+        statement.bank, statement.kind, statement.currency, statement.start, statement.end
+    );
     let mut body = String::new();
     for line in lines {
-        if PRIVATE_LINE.is_match(line) || (amounts(line).next().is_none() && !DATES.is_match(line))
-        {
+        if PRIVATE_LINE.is_match(line) {
             continue;
         }
         // Protect actual dates and monetary amounts from numeric masking.
         let mut cursor = 0;
-        let mut fields: Vec<_> = DATES.find_iter(line).chain(amounts(line)).collect();
+        let mut fields: Vec<_> = amounts(line).collect();
+        // Exclude free-form headers containing dates (e.g. customer details).
+        // Retain date-led lines for postings split across two lines.
+        if fields.is_empty() && DATES.find(line).is_none_or(|m| m.start() != 0) {
+            continue;
+        }
+        fields.extend(DATES.find_iter(line));
         fields.sort_by_key(|m| m.start());
         for field in fields {
             if field.start() < cursor {
@@ -301,7 +310,7 @@ fn preview(statement: &Statement, lines: &[String]) -> String {
         }
         body.push_str(&IDENTIFIER.replace_all(&line[cursor..], "[masked]"));
         body.push('\n');
-        if body.len() > crate::ai::MAX_BYTES {
+        if header.len() + body.len() > crate::ai::MAX_BYTES {
             // Never offer a silently truncated statement for extraction.
             return String::new();
         }
@@ -309,10 +318,7 @@ fn preview(statement: &Statement, lines: &[String]) -> String {
     if body.is_empty() {
         return body;
     }
-    format!(
-        "{} · {} · {} · {} to {}\n{}",
-        statement.bank, statement.kind, statement.currency, statement.start, statement.end, body
-    )
+    header + &body
 }
 
 /// Returns a draft: even with a known period, inferred signs need review.

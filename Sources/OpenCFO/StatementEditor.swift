@@ -14,6 +14,7 @@ struct StatementEditor: View {
                 Text(statement.filename).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button("View PDF", systemImage: "doc.text.magnifyingglass") { showingPDF = true }
+                    .buttonStyle(CapsuleAction())
             }
             HStack {
                 field("Bank", text: $statement.bank)
@@ -42,7 +43,7 @@ struct StatementEditor: View {
                 Spacer()
                 Button("Add row", systemImage: "plus") {
                     statement.entries.insert(Entry(date: statement.end, detail: "", cents: 0), at: 0)
-                }
+                }.buttonStyle(CapsuleAction())
             }
             Text("Use YYYY-MM-DD dates and negative amounts for outflows. Transfers don’t affect totals.")
                 .font(.caption).foregroundStyle(.secondary)

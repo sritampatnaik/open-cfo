@@ -9,40 +9,53 @@ struct StatementInspector: View {
     @State private var updating = false
 
     var body: some View {
-        let sources = library.statements.filter { statement in
-            statement.currency == library.currency &&
-            (statement.month == library.month || statement.entries.contains { $0.month == library.month })
-        }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+        let sources = library.sources
+        let isPanel = library.page != .statements
+        VStack(spacing: 0) {
+            if isPanel {
+                HStack {
+                    Text(library.selected == nil ? "Statements" : "Transaction").font(.headline)
+                    Spacer()
+                    Button("Close inspector", systemImage: "xmark", action: library.closeInspector)
+                        .labelStyle(.iconOnly).buttonStyle(CapsuleAction(iconOnly: true))
+                }.padding(.horizontal, 16).frame(height: 48).background(WindowDragRegion())
+                Divider()
+            }
+            ScrollView {
                 if let id = library.selected,
                    let source = sources.first(where: { $0.entries.contains { $0.id == id } }),
                    let row = source.entries.first(where: { $0.id == id }) {
-                    Text("Transaction").font(.headline)
-                    Text(row.detail).textSelection(.enabled)
-                    Text("\(row.date) · \(source.bank)").foregroundStyle(.secondary)
-                    Text(money(Decimal(row.cents) / 100, source.currency)).font(.title2.monospacedDigit())
-                    Picker("Category", selection: Binding(get: { row.category }, set: { category in
-                        changeCategory(category, row: row, in: source)
-                    })) {
-                        ForEach(Category.allCases, id: \.self) { Text($0.rawValue) }
-                    }.labelsHidden().disabled(updating)
-                    Divider()
-                    Text("Source").font(.headline)
-                    info(source)
-                    Button("All statements") { library.selected = nil }.buttonStyle(.link)
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(row.detail).font(.title3.weight(.semibold)).textSelection(.enabled)
+                        Text(money(Decimal(row.cents) / 100, source.currency)).font(.title2.monospacedDigit())
+                        Divider()
+                        LabeledContent("Date", value: row.date)
+                        Divider()
+                        HStack {
+                            Circle().fill(row.category.tint).frame(width: 8, height: 8)
+                            Picker("Category", selection: Binding(get: { row.category }, set: { category in
+                                changeCategory(category, row: row, in: source)
+                            })) {
+                                ForEach(Category.allCases, id: \.self) { Text($0.rawValue) }
+                            }.labelsHidden().disabled(updating)
+                        }
+                        Divider()
+                        Text("Source").font(.headline)
+                        info(source)
+                        Button("All statements") { library.selected = nil }.buttonStyle(.link)
+                    }.padding(16)
                 } else {
-                    Text("Statements").font(.headline)
                     if sources.isEmpty {
                         Text("Your PDFs and transaction details will appear here.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(sources) { statement in
-                        Divider()
-                        info(statement)
+                            .foregroundStyle(.secondary).padding()
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: isPanel ? 160 : 270), spacing: 12)],
+                                  alignment: .leading, spacing: 12) {
+                            ForEach(sources) { statement in info(statement) }
+                        }.padding(16)
                     }
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding()
+            }
         }
         .sheet(item: $preview) { statement in
             DocumentSheet { try await library.document(statement.id) }
@@ -61,8 +74,8 @@ struct StatementInspector: View {
 
     private func info(_ statement: Statement) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(statement.bank).fontWeight(.medium)
-            Text(statement.kind.rawValue).foregroundStyle(.secondary)
+            Label(statement.bank, systemImage: "building.columns").fontWeight(.medium)
+            Text(statement.kind.rawValue).tagStyle()
             Text("\(statement.start) – \(statement.end)").font(.caption).monospacedDigit()
             if statement.month != library.month {
                 Text("Filed in \(monthLabel(statement.month))").font(.caption).foregroundStyle(.secondary)
@@ -71,12 +84,12 @@ struct StatementInspector: View {
                 Label(statement.filename, systemImage: "doc.text").lineLimit(2).truncationMode(.middle)
             }.buttonStyle(.link)
             HStack {
-                Button("Edit") { editing = statement }
+                Button("Edit") { editing = statement }.buttonStyle(CapsuleAction())
                 Spacer()
                 Button("Remove statement", systemImage: "trash") { removing = statement }
                     .buttonStyle(.borderless).labelStyle(.iconOnly).help("Remove statement")
             }.disabled(updating)
-        }
+        }.padding(12).paperCard()
     }
 
     private func changeCategory(_ category: Category, row: Entry, in source: Statement) {

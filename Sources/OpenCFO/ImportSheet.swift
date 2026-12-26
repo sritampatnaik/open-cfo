@@ -41,7 +41,7 @@ struct ImportSheet: View {
         let pending = drafts.filter(\.pending)
         VStack(spacing: 0) {
             HStack {
-                Text("Review statements").font(.title3.bold())
+                Label("Review statements", systemImage: "doc.on.doc").font(.title3.weight(.semibold))
                 Spacer()
                 if processed < drafts.count {
                     ProgressView(value: Double(processed), total: Double(drafts.count)).frame(width: 110)
@@ -69,7 +69,8 @@ struct ImportSheet: View {
                         }
                     }.tag(draft.id).padding(.vertical, 4)
                 }
-                .listStyle(.sidebar).frame(width: 220)
+                .listStyle(.sidebar).scrollContentBackground(.hidden)
+                .frame(width: 220).environment(\.colorScheme, .dark).background(WorkspaceTint())
                 Divider()
                 if let index = drafts.firstIndex(where: { $0.id == selection }) {
                     detail(index).id(drafts[index].id).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -82,7 +83,8 @@ struct ImportSheet: View {
                 Label("Check every selected PDF against its rows before importing.", systemImage: "lock")
                     .foregroundStyle(.secondary).font(.callout)
                 Spacer()
-                Button(pending.isEmpty && processed == drafts.count ? "Done" : "Cancel") { dismiss() }
+                Button(drafts.contains(where: \.saved) ? "Done" : "Cancel") { dismiss() }
+                    .buttonStyle(CapsuleAction())
                     .keyboardShortcut(.cancelAction)
                 Button("Import \(pending.count)") { Task { await save() } }
                     .buttonStyle(.borderedProminent)
@@ -90,6 +92,7 @@ struct ImportSheet: View {
                               pending.contains { $0.statement?.validationError != nil })
             }.padding().disabled(saving)
         }
+        .framedPage().background(WorkspaceTint())
         .frame(minWidth: 832, idealWidth: 940, minHeight: 520, idealHeight: 610)
         .interactiveDismissDisabled()
         .task { await scan() }

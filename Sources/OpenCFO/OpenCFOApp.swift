@@ -10,7 +10,8 @@ struct OpenCFOApp: App {
             WorkspaceView()
                 .frame(minWidth: 840, minHeight: 500)
         }
-        .defaultSize(width: 1100, height: 700)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1220, height: 740)
         .windowResizability(.contentMinSize)
     }
 }

@@ -2,7 +2,8 @@
 
 A native macOS statement library. Import multiple bank and credit card PDFs,
 review the suggested transactions, then explore monthly cash flow, spending
-categories and the original statements in a three-pane workspace.
+categories and the original statements in a workspace inspired by
+[OpenBoard for Mac](https://github.com/igorsyrbu/openboard).
 
 ## Run on a Mac
 
@@ -33,9 +34,13 @@ in Xcode, choose **OpenCFO** and **My Mac**, then press ⌘R.
    source even for cross-month statements. Each currency has separate totals.
    Transfers are visible but excluded from cash flow and category spending.
    Positive refunds count as inflows; spending shows gross outflows.
-4. Click a category to filter, search for a transaction, or select a row to
-   change its category. Toggle the inspector with ⌥⌘I to view, edit or remove
-   a saved statement. Removing a statement does not change the original file.
+4. Use **Overview** to scan inflow, outflow and net cash flow. Click a
+   category or use ⌘K to search the month's **Transactions**, including transfers.
+   Select a card or row to inspect it and change its category.
+5. Open **Statements** or toggle the inspector with ⌥⌘I to view, edit or
+   remove a saved statement. Removing a statement does not change the original
+   file. Drag the sidebar and inspector edges to resize them, or press ⌘S
+   to toggle the sidebar.
 
 Extraction uses PDFKit, with local Vision OCR for pages without text. It
 looks for date-led rows with a description and a two-decimal amount. Numeric

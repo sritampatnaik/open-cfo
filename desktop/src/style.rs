@@ -26,6 +26,9 @@ pub fn configure(ctx: &egui::Context) {
         style.spacing.item_spacing = vec2(10.0, 8.0);
         style.spacing.interact_size.y = 30.0;
         style.spacing.button_padding = vec2(10.0, 5.0);
+        style.spacing.scroll.dormant_handle_opacity = 0.18;
+        style.spacing.scroll.floating_width = 4.0;
+        style.spacing.scroll.active_handle_opacity = 0.42;
         let v = &mut style.visuals;
         v.override_text_color = Some(INK);
         v.weak_text_color = Some(MUTED);
@@ -183,14 +186,47 @@ pub fn color(category: Category) -> Color32 {
 }
 
 pub fn category_picker(ui: &mut Ui, category: &mut Category) {
+    category_menu(ui, category, category.to_string(), 142.0);
+}
+
+fn category_menu(
+    ui: &mut Ui,
+    category: &mut Category,
+    label: String,
+    width: f32,
+) -> egui::Response {
     ComboBox::from_id_salt("category")
-        .selected_text(category.to_string())
-        .width(142.0)
+        .selected_text(label)
+        .width(width)
         .show_ui(ui, |ui| {
             for value in Category::ALL {
                 ui.selectable_value(category, value, value.to_string());
             }
-        });
+        })
+        .response
+}
+
+pub fn category_chip(ui: &mut Ui, category: &mut Category) {
+    ui.scope(|ui| {
+        let widgets = &mut ui.visuals_mut().widgets;
+        for state in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            state.corner_radius = 16.into();
+            state.weak_bg_fill = SELECTION;
+            state.bg_fill = SELECTION;
+        }
+        widgets.inactive.bg_stroke = Stroke::NONE;
+        let response = category_menu(ui, category, format!("    {category}"), 164.0);
+        ui.painter().circle_filled(
+            response.rect.left_center() + vec2(12.0, 0.0),
+            4.0,
+            color(*category),
+        );
+    });
 }
 
 pub fn decimal(cents: i128) -> String {

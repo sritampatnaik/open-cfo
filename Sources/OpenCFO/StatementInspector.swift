@@ -38,12 +38,13 @@ struct StatementInspector: View {
                                 changeCategory(category, row: row, in: source)
                             })) {
                                 ForEach(Category.allCases, id: \.self) { Text($0.rawValue) }
-                            }.labelsHidden().disabled(updating)
+                            }.labelsHidden().pickerStyle(.menu).buttonStyle(.borderless).disabled(updating)
                         }
                         Divider()
                         Text("Source").font(.headline)
                         info(source)
-                        Button("All statements") { library.selected = nil }.buttonStyle(.link)
+                        Button("All statements", systemImage: "arrow.left") { library.selected = nil }
+                            .buttonStyle(.link).foregroundStyle(Color.action)
                     }.padding(16)
                 } else {
                     if sources.isEmpty {
@@ -92,7 +93,7 @@ struct StatementInspector: View {
             }
             Button { preview = statement } label: {
                 Label(statement.filename, systemImage: "doc.text").lineLimit(2).truncationMode(.middle)
-            }.buttonStyle(.link)
+            }.buttonStyle(.link).foregroundStyle(Color.action)
             HStack {
                 Button("Edit") { editing = statement }.buttonStyle(CapsuleAction())
                 Spacer()

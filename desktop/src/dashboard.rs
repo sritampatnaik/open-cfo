@@ -4,7 +4,7 @@ use eframe::egui::{
     self, CentralPanel, ComboBox, Label, RichText, ScrollArea, TextEdit, Ui, containers::Sides,
 };
 use open_cfo_core::{Category, Entry, MonthSummary, Statement, currencies, months};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub enum Action {
     None,
@@ -39,6 +39,8 @@ pub struct Dashboard {
     currency: String,
     category: Option<Category>,
     search: String,
+    summaries: BTreeMap<String, BTreeMap<String, MonthSummary>>,
+    bars: bool,
 }
 
 impl Dashboard {
@@ -48,13 +50,23 @@ impl Dashboard {
         self.search.clear();
     }
 
-    pub fn focus(&mut self, statement: &Statement) {
+    pub fn focus(&mut self, statements: &[Statement], index: usize) {
+        let statement = &statements[index];
         self.month = statement.month().to_owned();
         self.currency.clone_from(&statement.currency);
-        self.navigate(self.page, None);
+        self.select(statements);
     }
 
     pub fn select(&mut self, statements: &[Statement]) {
+        self.refresh(statements);
+        self.select_month(statements);
+    }
+
+    pub fn refresh(&mut self, statements: &[Statement]) {
+        self.summaries = MonthSummary::grouped(statements);
+    }
+
+    fn select_month(&mut self, statements: &[Statement]) {
         let available = months(statements);
         if !available.contains(&self.month) {
             self.month = available.into_iter().next().unwrap_or_default();
@@ -103,7 +115,6 @@ impl Dashboard {
             }
         }
         ui.add_space(19.0);
-        ui.spacing_mut().scroll.dormant_handle_opacity = 0.0;
         ScrollArea::vertical()
             .max_height((ui.available_height() - 36.0).max(0.0))
             .show(ui, |ui| {
@@ -115,7 +126,7 @@ impl Dashboard {
                 for month in available {
                     if style::nav(ui, &month_label(&month), self.month == month) {
                         self.month = month;
-                        self.select(statements);
+                        self.select_month(statements);
                     }
                 }
                 let categories: BTreeSet<_> = statements
@@ -182,11 +193,16 @@ impl Dashboard {
                             action = Action::Import;
                         }
                         ui.spacing_mut().interact_size.y = 36.0;
+                        let codes = currencies(statements, &self.month);
+                        if codes.len() == 1 {
+                            ui.weak(&self.currency);
+                            return;
+                        }
                         ComboBox::from_id_salt("currency")
                             .selected_text(&self.currency)
                             .width(82.0)
                             .show_ui(ui, |ui| {
-                                for code in currencies(statements, &self.month) {
+                                for code in codes {
                                     if ui
                                         .selectable_value(&mut self.currency, code.clone(), code)
                                         .changed()
@@ -224,7 +240,13 @@ impl Dashboard {
             statement_list(ui, &matches, action);
             return;
         }
-        let summary = MonthSummary::new(statements, &self.month, &self.currency);
+        let Some(summary) = self
+            .summaries
+            .get(&self.month)
+            .and_then(|values| values.get(&self.currency))
+        else {
+            return;
+        };
         let owners: HashMap<_, _> = sources
             .flat_map(|(index, statement)| {
                 statement
@@ -237,7 +259,7 @@ impl Dashboard {
         let rows = summary.entries.iter().filter_map(|entry| {
             let &(index, row, bank) = owners.get(&entry.id)?;
             Some(Row {
-                entry,
+                entry: &statements[index].entries[row],
                 index,
                 row,
                 bank,
@@ -245,7 +267,19 @@ impl Dashboard {
         });
         if self.page == Page::Overview {
             let recent: Vec<_> = rows.take(6).collect();
-            match overview::show(ui, &summary, &recent, &self.currency) {
+            let history = overview::history(&self.summaries, &self.month, &self.currency);
+            match overview::show(
+                ui,
+                summary,
+                &recent,
+                &self.currency,
+                &history,
+                &mut self.bars,
+            ) {
+                overview::Link::Month(month) => {
+                    self.month = month;
+                    self.select_month(statements);
+                }
                 overview::Link::Transactions(category) => {
                     self.navigate(Page::Transactions, category)
                 }
@@ -278,7 +312,7 @@ impl Dashboard {
         }
         ScrollArea::vertical()
             .id_salt(("transactions", &self.month, &self.currency, self.category))
-            .show_rows(ui, 38.0, rows.len(), |ui, range| {
+            .show_rows(ui, 46.0, rows.len(), |ui, range| {
                 for item in &rows[range] {
                     item.transaction(ui, &self.currency, action);
                 }
@@ -311,7 +345,14 @@ impl Row<'_> {
         let entry = self.entry;
         let mut category = entry.category;
         ui.push_id(entry.id, |ui| {
-            let (edit, ()) = Sides::new().height(38.0).shrink_left().truncate().show(
+            let wide = ui.available_width() >= 755.0;
+            let top = ui.cursor().top();
+            ui.painter().hline(
+                ui.available_rect_before_wrap().x_range(),
+                top,
+                ui.visuals().widgets.noninteractive.bg_stroke,
+            );
+            let (edit, ()) = Sides::new().height(46.0).shrink_left().truncate().show(
                 ui,
                 |ui| {
                     ui.weak(&entry.date);
@@ -330,7 +371,14 @@ impl Row<'_> {
                         [186.0, 30.0],
                         Label::new(amount).truncate().halign(egui::Align::Max),
                     );
-                    style::category_picker(ui, &mut category);
+                    style::category_chip(ui, &mut category);
+                    if wide {
+                        ui.add_sized(
+                            [84.0, 30.0],
+                            Label::new(RichText::new(self.bank).weak()).truncate(),
+                        )
+                        .on_hover_text(self.bank);
+                    }
                 },
             );
             if edit {

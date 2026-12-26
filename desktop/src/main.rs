@@ -98,7 +98,7 @@ impl Workspace {
                 }
                 Decision::Save => {
                     if let Some(index) = review.save(&self.store, &mut self.statements) {
-                        self.dashboard.focus(&self.statements[index]);
+                        self.dashboard.focus(&self.statements, index);
                         self.review = None;
                     }
                     Ok(())
@@ -158,6 +158,7 @@ impl Workspace {
                 revised.entries[row].category = category;
                 self.store.update(&revised)?;
                 self.statements[index] = revised;
+                self.dashboard.refresh(&self.statements);
             }
             Action::None => {}
         }

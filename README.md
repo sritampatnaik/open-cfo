@@ -3,12 +3,16 @@
 A local statement library for macOS, Windows and Linux. Import multiple bank and credit card PDFs,
 review the suggested transactions, then explore monthly cash flow, spending
 categories and the original statements in a workspace inspired by
-[OpenBoard for Mac](https://github.com/igorsyrbu/openboard).
+[OpenBoard](https://github.com/igorsyrbu/openboard).
+
+The [landing page](https://sritampatnaik.github.io/open-cfo/#download) offers
+preview archives when published through the Pages workflow: Apple silicon
+Mac (macOS 14+), Windows x64, and Linux x86_64 (built on Ubuntu 24.04).
+These builds aren't publisher-signed or notarized. Your OS may block them.
 
 ## Run from source
 
 Install current stable Rust and Cargo with [rustup](https://rustup.rs/) and Git.
-These are source builds; there are no packaged installers yet.
 To try an unmerged branch, add `--branch <branch-name>` after `git clone`.
 
 ```sh
@@ -100,12 +104,24 @@ tests the Swift bridge, PDFKit and detecting changes between review and import.
 
 ## Landing page
 
-Open `site/index.html` directly, or run `python3 -m http.server 8000 --directory site`
-and visit <http://localhost:8000>. The window artwork is an illustration.
+Run `python3 -m http.server 8000 --directory site` and visit <http://localhost:8000>.
+The video and stills show the Mac app with a synthetic ledger. The site adapts
+[OpenBoard's MIT-licensed design](site/OpenBoard-LICENSE.txt) and serves the
+fonts locally (OFL notices in [site/fonts](site/fonts)).
 
-The GitHub Pages workflow is manual. Once the files are on `main`, a maintainer
-can select **GitHub Actions** under **Settings → Pages** and run **Publish landing
-page** from `main`. It uploads only `site/`. Pushing a branch does not publish it.
+Download archives are generated, not committed. For a full local preview, copy
+the three archives from the `download-*` workflow artifacts into `site/downloads/`
+and run `python3 scripts/check-site.py`. This verifies the links and executables
+and writes the checksum list. To make an archive locally, use the corresponding
+release build above (for the portable app, `cargo build --release --locked -p open-cfo-desktop`),
+then `python3 scripts/package.py <mac|windows|linux> <path-to-executable>`.
+The result is in `target/downloads/`.
+
+The **Publish landing page** workflow builds packages on each OS, assembles
+`site/` with those downloads, and verifies the site. Pull requests test this
+without deploying. To publish, select **GitHub Actions** under **Settings → Pages**
+(branch publishing can serve the README instead), then run **Publish landing page**
+manually from `main`. Re-run it to publish updated builds.
 
 ## License
 

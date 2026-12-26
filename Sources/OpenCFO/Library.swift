@@ -7,12 +7,14 @@ enum LedgerPage: String, CaseIterable {
     case overview = "Overview"
     case transactions = "Transactions"
     case statements = "Statements"
+    case netWorth = "Net Worth"
 
     var symbol: String {
         switch self {
         case .overview: "square.grid.2x2"
         case .transactions: "square.stack.3d.up"
         case .statements: "doc.on.doc"
+        case .netWorth: "chart.pie"
         }
     }
 }
@@ -119,6 +121,11 @@ final class Library {
             refreshSummaries()
             select(months.contains(month ?? "") ? month : months.first)
         } catch { self.error = error.localizedDescription }
+    }
+
+    func portfolio(_ change: PortfolioChange? = nil) async throws -> Portfolio {
+        guard let store else { throw CocoaError(.fileReadUnknown) }
+        return try await store.portfolio(change)
     }
 
     func document(_ id: String) async throws -> Data {

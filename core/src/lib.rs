@@ -3,6 +3,7 @@ pub mod ai;
 mod ledger;
 mod parser;
 mod store;
+pub mod worth;
 
 #[cfg(feature = "pdf")]
 mod pdf;

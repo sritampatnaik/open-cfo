@@ -17,6 +17,7 @@ let package = Package(
         .target(name: "OpenCFOStorage", dependencies: ["COpenCFO"], linkerSettings: [
             .unsafeFlags(["-L", root.appendingPathComponent("target/\(profile)").path]),
             .linkedLibrary("open_cfo_core"),
+            .linkedFramework("Security"),
             .linkedLibrary("sqlite3")
         ]),
         .executableTarget(name: "OpenCFO", dependencies: ["OpenCFOStorage"]),

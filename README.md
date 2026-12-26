@@ -41,6 +41,32 @@ egui and a Rust PDF text extractor. The SwiftUI client calls the same core
 through a C interface and uses PDFKit and Vision for document display and
 on-device OCR. There is no sync service.
 
+## Net Worth
+
+Open **Net Worth** even if you haven't imported a statement. This is a current
+snapshot, independent of monthly transaction flows. Add savings accounts and
+debts as positive balances. Add stocks by ticker, share count (including
+fractional shares), currency and current price per share. Edit a holding to
+change it or remove it. Combine multiple lots of the same ticker and currency.
+
+The estimate adds stock values and savings, then subtracts debt. Select the
+reporting currency (initially SGD). For each other currency, choose **Set rate**
+and enter the value of one foreign unit in the reporting currency. Changing
+the reporting currency clears those rates. Prices and rates are snapshots,
+not live feeds. Items without a price or exchange rate are excluded and the
+result is labeled **Partial total**. Updating a balance never creates a
+transaction. Don't count a brokerage balance and the same shares twice.
+
+Manual entries work offline. For optional US stock prices, use **US prices**
+on macOS or **Finnhub quotes** on Windows/Linux to save your own
+[Finnhub key](https://finnhub.io/register) in macOS Keychain, Windows
+Credential Manager or Linux Secret Service. Use **Refresh** on an individual
+US stock denominated in USD. Only the ticker and authentication key go to
+[Finnhub](https://finnhub.io/docs/api/quote), not quantities, balances or PDFs.
+Quotes can be delayed; check the displayed timestamp. A failed lookup retains
+the saved price. The free plan is for [personal use](https://finnhub.io/pricing).
+Remove the key in the same panel before uninstalling to clear the local credential.
+
 ## Import and review
 
 1. Press Ctrl+O (⌘O on Mac) to choose one or more unlocked PDFs. Each
@@ -110,14 +136,15 @@ still apply. If a request fails, the original draft remains available.
 
 ## Storage and tests
 
-Imported PDFs and transactions stay in one SQLite database:
+Imported PDFs, transactions and Net Worth balances stay in one SQLite database:
 
 - Windows: `%LOCALAPPDATA%\OpenCFO\ledger.sqlite`
 - Linux: `$XDG_DATA_HOME/OpenCFO/ledger.sqlite` (default `~/.local/share/OpenCFO/ledger.sqlite`)
 - macOS: `~/Library/Application Support/OpenCFO/ledger.sqlite` (existing libraries open without conversion)
 
 The database is not separately encrypted; use disk encryption and check your backup settings.
-No network request is made unless you explicitly choose **Send to OpenAI**.
+External processing is optional: choose **Send to OpenAI** for a statement
+or refresh one US stock with Finnhub.
 Automated tests use synthetic responses and don't require a real API key.
 
 ```sh

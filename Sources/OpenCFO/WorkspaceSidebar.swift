@@ -12,15 +12,19 @@ struct WorkspaceSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
+                Spacer()
                 Button("Hide sidebar", systemImage: "sidebar.left", action: toggle)
                     .labelStyle(.iconOnly).buttonStyle(.plain)
-                    .frame(width: 28, height: 24).background(.black.opacity(0.18), in: Capsule())
+                    .frame(width: 28, height: 24).foregroundStyle(.secondary)
                     .help("Hide sidebar (⌘S)")
-                Spacer()
             }
-            .padding(.leading, 87).frame(height: 44)
+            .frame(height: 38)
             .background(WindowDragRegion())
-            searchField.padding(.vertical, 10)
+            HStack(spacing: 9) {
+                LedgerMark().frame(width: 26, height: 26)
+                Text("Open CFO").font(.system(size: 22, weight: .medium, design: .serif))
+            }.padding(.leading, 7).padding(.vertical, 8)
+            searchField.padding(.vertical, 14)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(LedgerPage.allCases, id: \.self) { page in
@@ -60,12 +64,11 @@ struct WorkspaceSidebar: View {
                 HStack(spacing: 0) {
                     stepper("Previous month", offset: 1, symbol: "chevron.left")
                     stepper("Next month", offset: -1, symbol: "chevron.right")
-                }.padding(3).background(.black.opacity(0.2), in: Capsule())
+                }.padding(3).background(Color.surface, in: Capsule())
             }.padding(.horizontal, 6).padding(.vertical, 12)
         }
-        .padding(.horizontal, 10)
-        .foregroundStyle(.white)
-        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, 14)
+        .foregroundStyle(Color.ink)
     }
 
     private var searchField: some View {
@@ -84,14 +87,17 @@ struct WorkspaceSidebar: View {
             if library.search.isEmpty {
                 Text("⌘K").font(.caption.weight(.medium))
             } else {
-                Button("Clear search", systemImage: "xmark.circle.fill") { library.search = "" }
+                Button("Clear search", systemImage: "xmark.circle.fill") {
+                    library.search = ""
+                    focus.wrappedValue = false
+                }
                     .labelStyle(.iconOnly).buttonStyle(.plain)
             }
         }
-        .foregroundStyle(.secondary).padding(.horizontal, 8).frame(height: 30)
-        .background(.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(focus.wrappedValue ? 0.48 : 0.09)))
-        .help("Search this month’s transactions (⌘K)")
+        .foregroundStyle(.secondary).padding(.horizontal, 8).frame(height: 32)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focus.wrappedValue ? Color.forest : .rule))
+        .accessibilityHint("Search this month’s transactions (⌘K)")
     }
 
     private func heading(_ title: String, expanded: Binding<Bool>) -> some View {
@@ -99,10 +105,10 @@ struct WorkspaceSidebar: View {
             expanded.wrappedValue.toggle()
         } label: {
             HStack(spacing: 4) {
-                Text(title).font(.caption.weight(.semibold))
+                Text(title.uppercased()).tracking(1.2).font(.system(size: 10, weight: .semibold))
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
                     .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
-            }.padding(.leading, 8).padding(.top, 14).padding(.bottom, 4)
+            }.padding(.leading, 8).padding(.top, 21).padding(.bottom, 8)
         }.buttonStyle(.plain).foregroundStyle(.secondary)
     }
 
@@ -130,13 +136,13 @@ private struct SidebarItem: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: symbol).font(.system(size: tint == nil ? 13 : 8))
-                    .foregroundStyle(tint ?? .white.opacity(selected ? 1 : 0.68)).frame(width: 18)
-                Text(title).lineLimit(1)
+                    .foregroundStyle(tint ?? Color.forest.opacity(selected ? 1 : 0.75)).frame(width: 18)
+                Text(title).lineLimit(1).fontWeight(selected ? .semibold : .regular)
                 Spacer()
             }
-            .padding(.horizontal, 8).frame(height: 28)
-            .background(selected ? .black.opacity(0.21) : .white.opacity(hovered ? 0.09 : 0),
-                        in: RoundedRectangle(cornerRadius: 9))
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(Color.highlight.opacity(selected ? 1 : hovered ? 0.55 : 0),
+                        in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }.buttonStyle(.plain).onHover { hovered = $0 }
             .accessibilityAddTraits(selected ? .isSelected : [])

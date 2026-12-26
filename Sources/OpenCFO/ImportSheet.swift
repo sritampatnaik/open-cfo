@@ -41,7 +41,8 @@ struct ImportSheet: View {
         let pending = drafts.filter(\.pending)
         VStack(spacing: 0) {
             HStack {
-                Label("Review statements", systemImage: "doc.on.doc").font(.title3.weight(.semibold))
+                LedgerMark().frame(width: 23, height: 23)
+                Text("Review statements").font(.system(size: 22, design: .serif))
                 Spacer()
                 if processed < drafts.count {
                     ProgressView(value: Double(processed), total: Double(drafts.count)).frame(width: 110)
@@ -70,7 +71,7 @@ struct ImportSheet: View {
                     }.tag(draft.id).padding(.vertical, 4)
                 }
                 .listStyle(.sidebar).scrollContentBackground(.hidden)
-                .frame(width: 220).environment(\.colorScheme, .dark).background(WorkspaceTint())
+                .frame(width: 220).background(Color.sidebar)
                 Divider()
                 if let index = drafts.firstIndex(where: { $0.id == selection }) {
                     detail(index).id(drafts[index].id).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -87,12 +88,12 @@ struct ImportSheet: View {
                     .buttonStyle(CapsuleAction())
                     .keyboardShortcut(.cancelAction)
                 Button("Import \(pending.count)") { Task { await save() } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(CapsuleAction(prominent: true))
                     .disabled(processed != drafts.count || pending.isEmpty ||
                               pending.contains { $0.statement?.validationError != nil })
             }.padding().disabled(saving)
         }
-        .framedPage().background(WorkspaceTint())
+        .background(Color.paper).tint(Color.forest)
         .frame(minWidth: 832, idealWidth: 940, minHeight: 520, idealHeight: 610)
         .interactiveDismissDisabled()
         .task { await scan() }

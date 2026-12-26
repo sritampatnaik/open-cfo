@@ -14,11 +14,12 @@ struct StatementInspector: View {
         VStack(spacing: 0) {
             if isPanel {
                 HStack {
-                    Text(library.selected == nil ? "Statements" : "Transaction").font(.headline)
+                    Text(library.selected == nil ? "Statements" : "Transaction")
+                        .font(.system(size: 20, design: .serif))
                     Spacer()
                     Button("Close inspector", systemImage: "xmark", action: library.closeInspector)
                         .labelStyle(.iconOnly).buttonStyle(CapsuleAction(iconOnly: true))
-                }.padding(.horizontal, 16).frame(height: 48).background(WindowDragRegion())
+                }.padding(.horizontal, 16).frame(height: 84).background(WindowDragRegion())
                 Divider()
             }
             ScrollView {
@@ -26,8 +27,8 @@ struct StatementInspector: View {
                    let source = sources.first(where: { $0.entries.contains { $0.id == id } }),
                    let row = source.entries.first(where: { $0.id == id }) {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(row.detail).font(.title3.weight(.semibold)).textSelection(.enabled)
-                        Text(money(Decimal(row.cents) / 100, source.currency)).font(.title2.monospacedDigit())
+                        Label(row.detail, systemImage: row.category.symbol).font(.headline).textSelection(.enabled)
+                        Text(money(Decimal(row.cents) / 100, source.currency)).font(.system(size: 24, design: .serif))
                         Divider()
                         LabeledContent("Date", value: row.date)
                         Divider()
@@ -73,9 +74,18 @@ struct StatementInspector: View {
     }
 
     private func info(_ statement: Statement) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(statement.bank, systemImage: "building.columns").fontWeight(.medium)
-            Text(statement.kind.rawValue).tagStyle()
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "building.columns").foregroundStyle(Color.forest)
+                    .frame(width: 32, height: 32).background(Color.highlight, in: Circle())
+                VStack(alignment: .leading) {
+                    Text(statement.bank).font(.headline)
+                    Text(statement.kind.rawValue).font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                CountBadge(count: statement.entries.count, tint: .forest)
+            }
+            Divider()
             Text("\(statement.start) – \(statement.end)").font(.caption).monospacedDigit()
             if statement.month != library.month {
                 Text("Filed in \(monthLabel(statement.month))").font(.caption).foregroundStyle(.secondary)
@@ -89,7 +99,7 @@ struct StatementInspector: View {
                 Button("Remove statement", systemImage: "trash") { removing = statement }
                     .buttonStyle(.borderless).labelStyle(.iconOnly).help("Remove statement")
             }.disabled(updating)
-        }.padding(12).paperCard()
+        }.padding(16).paperCard()
     }
 
     private func changeCategory(_ category: Category, row: Entry, in source: Statement) {
@@ -131,8 +141,8 @@ private struct EditSheet: View {
                             dismiss()
                         } catch { self.error = error.localizedDescription }
                     }
-                }.disabled(statement.validationError != nil).buttonStyle(.borderedProminent)
+                }.disabled(statement.validationError != nil).buttonStyle(CapsuleAction(prominent: true))
             }.padding()
-        }.frame(minWidth: 650, minHeight: 500).disabled(saving)
+        }.frame(minWidth: 650, minHeight: 500).background(Color.paper).tint(Color.forest).disabled(saving)
     }
 }

@@ -10,40 +10,37 @@ if (platform && !mobile) {
   document.getElementById("hero-download").replaceWith(button);
 }
 
-const clip = document.querySelector("#preview video");
-const motion = matchMedia("(prefers-reduced-motion: reduce)");
-const play = () => clip.play().catch(() => { clip.controls = true; });
-document.getElementById("demo").addEventListener("click", () => {
-  clip.controls = true;
-  clip.currentTime = 0;
-  play();
-});
-
-if ("IntersectionObserver" in window && !motion.matches) {
-  const preview = document.getElementById("preview");
-  preview.style.setProperty("--lift", "18px");
-  window.addEventListener("scroll", () => {
-    preview.style.setProperty("--lift", `${Math.max(0, 18 - scrollY / 6)}px`);
-  }, { passive: true });
-
-  const reveal = new IntersectionObserver(entries => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting) continue;
-      reveal.unobserve(target);
-      if (target === clip) {
-        if (!motion.matches && clip.paused && clip.currentTime === 0) play();
-      } else {
-        target.classList.add("is-in");
-      }
-    }
-  }, { threshold: 0.25 });
-  reveal.observe(clip);
-  document.querySelectorAll(".row-copy, .row-media, .facts > div, .checks li, .dev-in, .steps li").forEach(el => {
-    el.classList.add("rv");
-    reveal.observe(el);
+const dialog = document.querySelector("dialog");
+const clip = dialog.querySelector("video");
+if (dialog.showModal) {
+  document.getElementById("demo").addEventListener("click", event => {
+    event.preventDefault();
+    dialog.showModal();
+    clip.currentTime = 0;
+    clip.play().catch(() => { /* Native controls remain available. */ });
   });
-  motion.addEventListener("change", () => { if (motion.matches) clip.pause(); });
+  dialog.addEventListener("close", () => clip.pause());
+  dialog.addEventListener("click", event => {
+    if (event.target === dialog) dialog.close();
+  });
 }
 
-const track = document.querySelector(".marquee-track");
-track.append(...Array.from(track.children, item => item.cloneNode(true)));
+const controls = document.querySelector(".switch");
+const buttons = controls.querySelectorAll("button");
+const screens = document.querySelectorAll(".screens img");
+const caption = document.querySelector("#tour p");
+const captions = [
+  caption.textContent,
+  "Filter by category and trace a purchase back to its original statement.",
+  "Find your bank and card PDFs by the month each statement ends.",
+];
+buttons.forEach((button, selected) => {
+  button.addEventListener("click", () => {
+    buttons.forEach((option, index) => {
+      option.setAttribute("aria-pressed", String(index === selected));
+      screens[index].hidden = index !== selected;
+    });
+    caption.textContent = captions[selected];
+  });
+});
+controls.hidden = false;

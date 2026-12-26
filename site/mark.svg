@@ -1,18 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 88">
-  <defs>
-    <linearGradient id="tile" x2="0" y2="1">
-      <stop stop-color="#fff"/>
-      <stop offset="1" stop-color="#e0e5f4"/>
-    </linearGradient>
-    <linearGradient id="blue" x2=".5" y2="1">
-      <stop stop-color="#516ae1"/>
-      <stop offset="1" stop-color="#18245f"/>
-    </linearGradient>
-  </defs>
-  <rect width="88" height="88" rx="20" fill="url(#tile)"/>
-  <g fill="url(#blue)">
-    <rect x="17" y="42" width="15" height="25" rx="4"/>
-    <rect x="37" y="30" width="15" height="37" rx="4"/>
-    <rect x="57" y="18" width="15" height="49" rx="4"/>
+  <rect width="88" height="88" rx="20" fill="#155644"/>
+  <g transform="translate(44 44)" fill="none" stroke="#fbfaf7" stroke-width="7.5" stroke-linecap="square">
+    <path d="M0-28v11M0 17v11M-28 0h11M17 0h11"/>
+    <path transform="rotate(30)" d="M0-28v11M0 17v11M-28 0h11M17 0h11"/>
+    <path transform="rotate(60)" d="M0-28v11M0 17v11M-28 0h11M17 0h11"/>
   </g>
 </svg>

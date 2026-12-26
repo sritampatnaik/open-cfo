@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub enum Action {
     None,
+    Settings,
     Import,
     Export(usize),
     Edit(usize, Option<usize>),
@@ -78,7 +79,7 @@ impl Dashboard {
         self.navigate(self.page, None);
     }
 
-    fn sidebar(&mut self, ui: &mut Ui, statements: &[Statement]) {
+    fn sidebar(&mut self, ui: &mut Ui, statements: &[Statement], action: &mut Action) {
         let search = ui
             .horizontal(|ui| {
                 let hint = if cfg!(target_os = "macos") {
@@ -116,7 +117,7 @@ impl Dashboard {
         }
         ui.add_space(19.0);
         ScrollArea::vertical()
-            .max_height((ui.available_height() - 36.0).max(0.0))
+            .max_height((ui.available_height() - 42.0).max(0.0))
             .show(ui, |ui| {
                 let available = months(statements);
                 if !available.is_empty() {
@@ -148,7 +149,9 @@ impl Dashboard {
                 }
             });
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            ui.weak("Stored on this device");
+            if style::nav(ui, "⚙   Settings", false) {
+                *action = Action::Settings;
+            }
         });
     }
 
@@ -159,7 +162,7 @@ impl Dashboard {
         } else {
             Action::None
         };
-        style::sidebar(ui, |ui| self.sidebar(ui, statements));
+        style::sidebar(ui, |ui| self.sidebar(ui, statements, &mut action));
         CentralPanel::no_frame()
             .frame(style::page())
             .show(ui, |ui| {

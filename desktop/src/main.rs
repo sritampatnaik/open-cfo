@@ -2,6 +2,7 @@
 
 mod dashboard;
 mod overview;
+mod portfolio;
 mod review;
 mod style;
 
@@ -113,7 +114,7 @@ impl Workspace {
                 Decision::None => Ok(()),
             }
         } else {
-            let action = self.dashboard.show(ui, &self.statements);
+            let action = self.dashboard.show(ui, &self.statements, &self.store);
             self.perform(action, frame, ui.ctx())
         };
         if let Err(error) = result {

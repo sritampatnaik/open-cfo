@@ -101,4 +101,26 @@ public actor StatementStore {
     public func remove(_ id: String) throws {
         _ = try RustCore.raw("remove", id, store: handle)
     }
+
+    public func portfolio(_ change: PortfolioChange? = nil) throws -> Portfolio {
+        struct Command<T: Encodable>: Encodable {
+            let action: String
+            let data: T?
+        }
+        func send<T: Encodable>(_ action: String, _ data: T?) throws -> Data {
+            try RustCore.raw("changeWorth", Command(action: action, data: data), store: handle)
+        }
+        let reply: Data
+        switch change {
+        case nil: reply = try RustCore.raw("worth", nil as String?, store: handle)
+        case .save(let item): reply = try send("save", item)
+        case .remove(let id): reply = try send("remove", id)
+        case .base(let code): reply = try send("base", code)
+        case .rate(let code, let rate): reply = try send("rate", ["currency": code, "rate": rate])
+        case .connect(let key): reply = try send("connect", key)
+        case .disconnect: reply = try send("disconnect", nil as String?)
+        case .refresh(let id): reply = try RustCore.raw("refreshStock", id, store: handle)
+        }
+        return try JSONDecoder().decode(Portfolio.self, from: reply)
+    }
 }

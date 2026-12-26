@@ -29,6 +29,9 @@ enum Request {
     Update(Statement),
     Document(String),
     Remove(String),
+    Worth,
+    ChangeWorth(crate::worth::Change),
+    RefreshStock(String),
 }
 
 fn json(value: impl Serialize) -> Result<Vec<u8>> {
@@ -58,6 +61,24 @@ fn handle(store: Option<&Store>, request: Request, pdf: &[u8]) -> Result<Vec<u8>
         Request::Update(statement) => json(store()?.update(&statement)?),
         Request::Document(id) => store()?.document(&id),
         Request::Remove(id) => json(store()?.remove(&id)?),
+        Request::Worth => json(store()?.worth()?),
+        Request::ChangeWorth(change) => json(store()?.change_worth(change)?),
+        Request::RefreshStock(id) => {
+            let store = store()?;
+            let state = store.worth()?;
+            let stock = state
+                .items
+                .iter()
+                .find(|p| {
+                    state.connected
+                        && p.id.as_ref() == Some(&id)
+                        && p.kind == crate::worth::Kind::Stock
+                        && p.currency == "USD"
+                })
+                .ok_or(Error::Invalid("Connect Finnhub and select a US stock."))?;
+            let quote = crate::worth::fetch_quote(&stock.name)?;
+            json(store.change_worth(crate::worth::Change::Quote(quote))?)
+        }
     }
 }
 

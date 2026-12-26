@@ -91,6 +91,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn import_preferences_and_portfolio_survive_independently() {
+        use crate::worth::{self, Position};
+
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("ledger.sqlite");
+        let db = Store::open(&file).unwrap();
+        let stock = Position {
+            name: "ABC".into(),
+            currency: "USD".into(),
+            shares: "2.5".into(),
+            amount: "200".into(),
+            ..Default::default()
+        };
+        db.change_worth(worth::Change::Save(stock)).unwrap();
+        assert_eq!(db.openai_mode().unwrap(), Mode::Off);
+        db.set_openai_mode(Mode::Enabled).unwrap();
+        db.change_worth(worth::Change::Rate {
+            currency: "USD".into(),
+            rate: "1.35".into(),
+        })
+        .unwrap();
+        drop(db);
+
+        let db = Store::open(&file).unwrap();
+        assert_eq!(db.openai_mode().unwrap(), Mode::Enabled);
+        assert!(!db.worth().unwrap().connected);
+        db.configure_openai(Change::Pause).unwrap();
+        assert_eq!(db.worth().unwrap().total, 67_500);
+        assert_eq!(db.openai_mode().unwrap(), Mode::Paused);
+    }
+
+    #[test]
     fn no_keyring_access_for_invalid_input_or_pause_and_fail_closed_on_delete() {
         let db = Store::open(":memory:").unwrap();
         assert_eq!(db.openai_mode().unwrap(), Mode::Off);

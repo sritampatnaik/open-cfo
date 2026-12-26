@@ -34,7 +34,7 @@ struct WorkspaceSidebar: View {
                             library.navigate(page)
                         }
                     }
-                    if !library.months.isEmpty {
+                    if !library.months.isEmpty && library.page != .netWorth {
                         heading("Months", expanded: $monthsExpanded)
                         if monthsExpanded {
                             ForEach(library.months, id: \.self) { month in
@@ -45,7 +45,7 @@ struct WorkspaceSidebar: View {
                             }
                         }
                     }
-                    if !categories.isEmpty {
+                    if !categories.isEmpty && library.page != .netWorth {
                         heading("Categories", expanded: $categoriesExpanded)
                         if categoriesExpanded {
                             ForEach(categories, id: \.self) { category in
@@ -74,10 +74,12 @@ struct WorkspaceSidebar: View {
             HStack {
                 Label("On this Mac", systemImage: "lock").font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                HStack(spacing: 0) {
-                    stepper("Previous month", offset: 1, symbol: "chevron.left")
-                    stepper("Next month", offset: -1, symbol: "chevron.right")
-                }.padding(3).background(Color.surface, in: Capsule())
+                if library.page != .netWorth {
+                    HStack(spacing: 0) {
+                        stepper("Previous month", offset: 1, symbol: "chevron.left")
+                        stepper("Next month", offset: -1, symbol: "chevron.right")
+                    }.padding(3).background(Color.surface, in: Capsule())
+                }
             }.padding(.horizontal, 6).padding(.vertical, 12)
         }
         .padding(.horizontal, 14)

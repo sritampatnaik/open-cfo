@@ -2,7 +2,7 @@ use crate::{Error, Result, Statement, ai, digest};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{fs, path::Path};
 
-pub struct Store(Connection);
+pub struct Store(pub(crate) Connection);
 
 impl Store {
     pub fn local() -> Result<Self> {
@@ -25,6 +25,10 @@ impl Store {
         // lowercase hex digest and the JSON payload. No migration or PDF copy.
         connection.execute_batch(
             "PRAGMA secure_delete = ON;
+             CREATE TABLE IF NOT EXISTS portfolio (
+                 id INTEGER PRIMARY KEY CHECK(id = 1),
+                 data BLOB NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS statements (
                  digest BLOB NOT NULL PRIMARY KEY,
                  ledger BLOB NOT NULL,

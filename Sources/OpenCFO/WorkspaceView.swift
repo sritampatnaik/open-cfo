@@ -27,7 +27,7 @@ struct WorkspaceView: View {
                  || row.category.rawValue.localizedCaseInsensitiveContains(library.search))
         } : summary.entries
         GeometryReader { proxy in
-            let inspector = library.showsInspector && library.page != .statements
+            let inspector = library.showsInspector && library.page != .statements && library.page != .netWorth
             let left = min(sidebarWidth, inspector ? max(210, proxy.size.width - 665) : 320)
             let right = min(detailsWidth, max(225, proxy.size.width - (showsSidebar ? left : 0) - 410))
             HStack(spacing: 0) {
@@ -108,7 +108,9 @@ struct WorkspaceView: View {
                     .labelStyle(.iconOnly).buttonStyle(.plain).padding(.leading, 64)
             }
             VStack(alignment: .leading, spacing: 3) {
-                if let month = library.month {
+                if library.page == .netWorth {
+                    Text("Net Worth").font(.system(size: 27)).tracking(-0.65)
+                } else if let month = library.month {
                     HStack(spacing: 6) {
                         Text(library.page.rawValue).font(.system(size: 12)).foregroundStyle(Color.muted)
                         CountBadge(count: count, tint: .muted)
@@ -119,7 +121,9 @@ struct WorkspaceView: View {
                 }
             }.lineLimit(1).minimumScaleFactor(0.65)
             Spacer(minLength: 0)
-            if library.currencies.count > 1 {
+            if library.page == .netWorth {
+                Label("Current balances", systemImage: "clock").foregroundStyle(Color.muted)
+            } else if library.currencies.count > 1 {
                 Picker("Currency", selection: $library.currency) {
                     ForEach(library.currencies, id: \.self) { Text($0) }
                 }.labelsHidden().fixedSize().onChange(of: library.currency) { _, _ in
@@ -130,7 +134,7 @@ struct WorkspaceView: View {
             }
             Button("Import PDFs", systemImage: "plus") { choosing = true }
                 .buttonStyle(CapsuleAction(prominent: true)).keyboardShortcut("o").disabled(!library.ready)
-            if library.page != .statements {
+            if library.page != .statements && library.page != .netWorth {
                 Button {
                     if library.showsInspector { library.closeInspector() } else { library.showsInspector = true }
                 } label: { Image(systemName: "sidebar.right") }
@@ -144,6 +148,8 @@ struct WorkspaceView: View {
     @ViewBuilder private func content(summary: MonthSummary, rows: [Entry]) -> some View {
         if !library.ready {
             ProgressView()
+        } else if library.page == .netWorth {
+            NetWorthView(library: library)
         } else if library.statements.isEmpty {
             VStack(spacing: 16) {
                 LedgerMark().frame(width: 52, height: 52)

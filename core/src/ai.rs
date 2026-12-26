@@ -1,4 +1,4 @@
-//! The only network boundary. Neither call has access to a PDF, path or ledger.
+//! Statement processing network boundary. Neither call has access to a PDF, path or ledger.
 use crate::{Category, Entry, Error, ParseResult, Result, parse_cents, parser};
 use serde::Deserialize;
 use serde_json::{Value, json};

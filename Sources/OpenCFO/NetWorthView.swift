@@ -1,0 +1,284 @@
+import OpenCFOStorage
+import SwiftUI
+
+private enum Editor: Identifiable {
+    case position(Position), base, rate(String), prices
+    var id: String {
+        switch self {
+        case .position(let p): p.id ?? p.kind.rawValue
+        case .base: "Currency"
+        case .rate(let c): c
+        case .prices: "Prices"
+        }
+    }
+}
+
+struct NetWorthView: View {
+    let library: Library
+    @State private var portfolio: Portfolio?
+    @State private var editing: Editor?
+    @State private var refreshing: String?
+    @State private var error: String?
+
+    var body: some View {
+        ScrollView {
+            if let p = portfolio {
+                VStack(alignment: .leading, spacing: 22) {
+                    summary(p)
+                    HStack(spacing: 10) {
+                        Button("Add stock", systemImage: "plus") {
+                            editing = .position(Position(.stock, currency: "USD"))
+                        }.buttonStyle(CapsuleAction(prominent: true))
+                        Button("Add savings") { editing = .position(Position(.savings, currency: p.base)) }
+                        Button("Add debt") { editing = .position(Position(.debt, currency: p.base)) }
+                        Spacer()
+                        Button("US prices", systemImage: "arrow.triangle.2.circlepath") { editing = .prices }
+                            .help("Manage optional Finnhub quotes")
+                    }.buttonStyle(CapsuleAction())
+                    if p.items.isEmpty {
+                        ContentUnavailableView("Track your first balance", systemImage: "chart.pie",
+                            description: Text("Add shares and savings, then subtract any debt. Statement transactions don’t change these balances."))
+                            .padding(.vertical, 24).frame(maxWidth: .infinity).paperCard()
+                    }
+                    let foreign = Set(p.items.map(\.currency)).subtracting([p.base]).sorted()
+                    if !foreign.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Exchange rates").font(.headline)
+                            ForEach(foreign, id: \.self) { currency in
+                                HStack {
+                                    Text("1 \(currency) = \(p.rates[currency] ?? "—") \(p.base)").monospacedDigit()
+                                    Spacer()
+                                    Button(p.rates[currency] == nil ? "Set rate" : "Edit rate") { editing = .rate(currency) }
+                                        .buttonStyle(.link)
+                                }
+                            }
+                        }.padding(16).paperCard()
+                    }
+                    ForEach(Position.Kind.allCases, id: \.self) { kind in
+                        let indices = p.items.indices.filter { p.items[$0].kind == kind }
+                        if !indices.isEmpty {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(kind == .stock ? "Stocks" : kind.rawValue)
+                                    .font(.system(size: 17, weight: .medium)).padding(.bottom, 12)
+                                Divider()
+                                ForEach(indices, id: \.self) { index in
+                                    row(p.items[index], value: p.values[index], in: p)
+                                    Divider()
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 26).padding(.vertical, 22)
+                .disabled(refreshing != nil)
+                .sheet(item: $editing) { editor in
+                    BalanceEditor(editor: editor, portfolio: p) { change in
+                        portfolio = try await library.portfolio(change)
+                        editing = nil
+                    }
+                }
+            } else if error == nil {
+                ProgressView().padding()
+            } else {
+                Button("Reload") { Task { await load() } }.padding()
+            }
+        }
+        .task { await load() }
+        .alert("Net Worth", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK") {}
+        } message: { Text(error ?? "") }
+    }
+
+    private func load(_ change: PortfolioChange? = nil) async {
+        do { portfolio = try await library.portfolio(change) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    private func summary(_ p: Portfolio) -> some View {
+        let missing = p.values.filter { $0 == nil }.count
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(missing > 0 ? "Partial total" : "Estimated net worth").foregroundStyle(Color.muted)
+                Spacer()
+                Button("\(p.base)", systemImage: "chevron.down") { editing = .base }
+                    .buttonStyle(.plain).foregroundStyle(Color.action).help("Change reporting currency")
+            }
+            Text(money(Decimal(p.total) / 100, p.base)).font(.system(size: 36, weight: .medium))
+                .tracking(-0.8).lineLimit(1).minimumScaleFactor(0.5)
+            if missing > 0 {
+                Label("\(missing) excluded. Add missing prices or exchange rates below.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Color.outgoing).font(.callout)
+            }
+            Divider()
+            HStack(spacing: 12) {
+                metric("Stocks", cents: p.stocks, base: p.base, color: .action)
+                metric("Savings", cents: p.savings, base: p.base, color: .incoming)
+                metric("Debt", cents: -p.debts, base: p.base, color: .outgoing)
+            }
+        }.padding(22).paperCard()
+    }
+
+    private func metric(_ label: String, cents: Int64, base: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(label).foregroundStyle(Color.muted)
+            }
+            Text(money(Decimal(cents) / 100, base)).font(.system(size: 17, weight: .medium))
+                .lineLimit(1).minimumScaleFactor(0.5)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func row(_ item: Position, value: Int64?, in p: Portfolio) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.name).fontWeight(.medium).lineLimit(1).help(item.name)
+                if item.kind == .stock {
+                    Text("\(item.shares) shares × \(item.amount.isEmpty ? "—" : item.amount) \(item.currency)")
+                        .foregroundStyle(Color.muted).font(.callout)
+                } else if item.currency != p.base {
+                    Text("\(item.amount) \(item.currency)").foregroundStyle(Color.muted).font(.callout)
+                }
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 4) {
+                if let value {
+                    Text(money(Decimal(value) / 100, p.base)).monospacedDigit().fontWeight(.medium)
+                } else {
+                    Button(item.amount.isEmpty ? "Add price" : "Set rate") {
+                        editing = item.amount.isEmpty ? .position(item) : .rate(item.currency)
+                    }.buttonStyle(.link)
+                }
+                if !item.updated.isEmpty { Text(item.updated).font(.caption).foregroundStyle(Color.muted) }
+            }
+            if p.connected && item.kind == .stock && item.currency == "USD", let id = item.id {
+                if refreshing == id {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button {
+                        refreshing = id
+                        Task { await load(.refresh(id)); refreshing = nil }
+                    } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(CapsuleAction(iconOnly: true)).help("Refresh \(item.name) with Finnhub")
+                }
+            }
+            Button("Edit") { editing = .position(item) }.buttonStyle(CapsuleAction())
+        }.padding(.vertical, 12)
+    }
+}
+
+private struct BalanceEditor: View {
+    let editor: Editor
+    let portfolio: Portfolio
+    let save: (PortfolioChange) async throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var item: Position
+    @State private var input: String
+    @State private var error: String?
+    @State private var busy = false
+    @State private var removal: PortfolioChange?
+
+    init(editor: Editor, portfolio: Portfolio, save: @escaping (PortfolioChange) async throws -> Void) {
+        self.editor = editor
+        self.portfolio = portfolio
+        self.save = save
+        if case .position(let position) = editor {
+            _item = State(initialValue: position)
+        } else {
+            _item = State(initialValue: Position(.stock, currency: portfolio.base))
+        }
+        switch editor {
+        case .base: _input = State(initialValue: portfolio.base)
+        case .rate(let c): _input = State(initialValue: portfolio.rates[c] ?? "")
+        default: _input = State(initialValue: "")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            switch editor {
+            case .position:
+                Text("\(item.id == nil ? "Add" : "Edit") \(item.kind.rawValue.lowercased())").font(.title2)
+                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 14) {
+                    if item.kind == .stock {
+                        field("Ticker", "AAPL", $item.name)
+                        field("Shares", "10.5", $item.shares)
+                        field("Price per share", "Optional", $item.amount)
+                    } else {
+                        field("Account name", item.kind == .debt ? "Loan" : "Savings account", $item.name)
+                        field(item.kind == .debt ? "Amount owed" : "Balance", "0.00", $item.amount)
+                    }
+                    field("Currency", "SGD", $item.currency)
+                }
+                if item.kind == .stock {
+                    Text("Enter the current price, not your purchase price. For US stocks, you can fetch it after saving via US prices.").foregroundStyle(Color.muted)
+                } else {
+                    Text("Enter the current balance as a positive number. Imported transactions are not added again.").foregroundStyle(Color.muted)
+                }
+            case .base:
+                Text("Reporting currency").font(.title2)
+                TextField("SGD", text: $input)
+                Text("Changing currency clears saved exchange rates. Your original balances and prices stay the same.").foregroundStyle(Color.muted)
+            case .rate(let c):
+                Text("Exchange rate").font(.title2)
+                HStack {
+                    Text("1 \(c) =")
+                    TextField("Rate", text: $input)
+                    Text(portfolio.base)
+                }
+                Text("Applies to every \(c) balance until you update it.").foregroundStyle(Color.muted)
+            case .prices:
+                Text("US stock prices").font(.title2)
+                Text("Refresh a USD stock to send its ticker to Finnhub using your personal API key. Share counts, balances and statements stay on this Mac.")
+                SecureField(portfolio.connected ? "Replace Finnhub key" : "Finnhub API key", text: $input)
+                HStack {
+                    Label("Stored in macOS Keychain", systemImage: "lock").foregroundStyle(Color.muted)
+                    Spacer()
+                    Link("Get a key ↗", destination: URL(string: "https://finnhub.io/register")!)
+                }
+            }
+            if let error { Text(error).foregroundStyle(Color.outgoing) }
+            HStack {
+                if case .position = editor, let id = item.id {
+                    Button("Remove…") { removal = .remove(id) }.buttonStyle(.plain).foregroundStyle(Color.outgoing)
+                }
+                if case .prices = editor, portfolio.connected {
+                    Button("Remove key…") { removal = .disconnect }.buttonStyle(.plain).foregroundStyle(Color.outgoing)
+                }
+                Spacer()
+                if busy { ProgressView().controlSize(.small) }
+                Button("Cancel") { dismiss() }.buttonStyle(CapsuleAction()).keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    switch editor {
+                    case .position: submit(.save(item))
+                    case .base: submit(.base(input))
+                    case .rate(let c): submit(.rate(currency: c, rate: input))
+                    case .prices: submit(.connect(input))
+                    }
+                }.buttonStyle(CapsuleAction(prominent: true)).keyboardShortcut(.defaultAction)
+            }
+        }
+        .disabled(busy).padding(26).frame(width: 440).fixedSize(horizontal: false, vertical: true)
+        .background(Color.surface).foregroundStyle(Color.ink).tint(Color.action)
+        .alert("Remove this from Open CFO?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } })) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remove", role: .destructive) { if let removal { submit(removal) } }
+        }
+    }
+
+    private func field(_ label: String, _ hint: String, _ text: Binding<String>) -> some View {
+        GridRow {
+            Text(label)
+            TextField(hint, text: text).accessibilityLabel(label)
+        }
+    }
+
+    private func submit(_ change: PortfolioChange) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await save(change) } catch { self.error = error.localizedDescription }
+        }
+    }
+}

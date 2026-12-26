@@ -1,9 +1,10 @@
 use crate::overview;
+use crate::portfolio::Portfolio;
 use crate::style::{self, money, month_label};
 use eframe::egui::{
     self, CentralPanel, ComboBox, Label, RichText, ScrollArea, TextEdit, Ui, containers::Sides,
 };
-use open_cfo_core::{Category, Entry, MonthSummary, Statement, currencies, months};
+use open_cfo_core::{Category, Entry, MonthSummary, Statement, Store, currencies, months};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub enum Action {
@@ -19,6 +20,7 @@ pub enum Action {
 enum Page {
     #[default]
     Overview,
+    NetWorth,
     Transactions,
     Statements,
 }
@@ -27,6 +29,7 @@ impl Page {
     fn title(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
+            Self::NetWorth => "Net Worth",
             Self::Transactions => "Transactions",
             Self::Statements => "Statements",
         }
@@ -36,6 +39,7 @@ impl Page {
 #[derive(Default)]
 pub struct Dashboard {
     page: Page,
+    portfolio: Portfolio,
     month: String,
     currency: String,
     category: Option<Category>,
@@ -102,12 +106,13 @@ impl Dashboard {
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
             search.request_focus();
         }
-        if search.changed() && self.page == Page::Overview {
+        if search.changed() && matches!(self.page, Page::Overview | Page::NetWorth) {
             self.page = Page::Transactions;
         }
         ui.add_space(15.0);
         for (page, icon) in [
             (Page::Overview, "◴"),
+            (Page::NetWorth, "↗"),
             (Page::Transactions, "⇅"),
             (Page::Statements, "▤"),
         ] {
@@ -119,6 +124,9 @@ impl Dashboard {
         ScrollArea::vertical()
             .max_height((ui.available_height() - 42.0).max(0.0))
             .show(ui, |ui| {
+                if self.page == Page::NetWorth {
+                    return;
+                }
                 let available = months(statements);
                 if !available.is_empty() {
                     style::caption(ui, "Months");
@@ -155,7 +163,8 @@ impl Dashboard {
         });
     }
 
-    pub fn show(&mut self, ui: &mut Ui, statements: &[Statement]) -> Action {
+    pub fn show(&mut self, ui: &mut Ui, statements: &[Statement], store: &Store) -> Action {
+        self.portfolio.poll(store);
         let mut action = if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O))
         {
             Action::Import
@@ -166,6 +175,11 @@ impl Dashboard {
         CentralPanel::no_frame()
             .frame(style::page())
             .show(ui, |ui| {
+                if self.page == Page::NetWorth {
+                    self.portfolio.show(ui, store);
+                    return;
+                }
+                self.portfolio.leave();
                 if statements.is_empty() {
                     ui.add_space(ui.available_height() * 0.22);
                     ui.vertical_centered(|ui| {
@@ -437,9 +451,46 @@ fn statement_list(ui: &mut Ui, sources: &[(usize, &Statement)], action: &mut Act
 mod tests {
     use super::*;
     use crate::review::{Decision, Review};
+    use open_cfo_core::worth::{Change, Kind, Position};
+
+    #[test]
+    fn net_worth_without_statements_at_minimum_window_size() {
+        let store = Store::open(":memory:").unwrap();
+        let ctx = egui::Context::default();
+        style::configure(&ctx);
+        let render = |expected: &str| {
+            let mut board = Dashboard::default();
+            board.navigate(Page::NetWorth, None);
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(920.0, 540.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                assert!(matches!(board.show(ui, &[], &store), Action::None));
+                assert!(ui.min_rect().right() <= screen.right() + 1.0);
+            });
+            output.textures_delta.clear();
+            assert!(output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == expected)
+            }), "Missing {expected}");
+        };
+        render("Add a stock or savings balance");
+        store
+            .change_worth(Change::Save(Position {
+                kind: Kind::Stock,
+                name: "TEST".into(),
+                currency: "USD".into(),
+                shares: "0.125".into(),
+                ..Default::default()
+            }))
+            .unwrap();
+        render("Partial total");
+    }
 
     #[test]
     fn overview_handles_empty_transfer_only_and_large_values_at_desktop_widths() {
+        let store = Store::open(":memory:").unwrap();
         let mut board = Dashboard::default();
         let mut statements = Vec::new();
         let ctx = egui::Context::default();
@@ -482,7 +533,7 @@ mod tests {
                     ..Default::default()
                 };
                 let mut output = ctx.run_ui(input, |ui| {
-                    assert!(matches!(board.show(ui, &statements), Action::None));
+                    assert!(matches!(board.show(ui, &statements, &store), Action::None));
                     assert!(
                         ui.min_rect().right() <= width + 1.0,
                         "{state} at {width}: {:?}",
@@ -497,6 +548,7 @@ mod tests {
 
     #[test]
     fn render_all_pages_and_statement_editor_without_a_display() {
+        let store = Store::open(":memory:").unwrap();
         let statement = open_cfo_core::parse(
             "DBS Savings Account Statement SGD\n01/01/2026 to 31/01/2026\n03 Jan Cafe -25.10",
             "sample.pdf",
@@ -510,10 +562,15 @@ mod tests {
         assert_eq!(board.currency, "SGD");
         let ctx = egui::Context::default();
         style::configure(&ctx);
-        for page in [Page::Overview, Page::Transactions, Page::Statements] {
+        for page in [
+            Page::Overview,
+            Page::NetWorth,
+            Page::Transactions,
+            Page::Statements,
+        ] {
             board.navigate(page, None);
             let mut output = ctx.run_ui(Default::default(), |ui| {
-                assert!(matches!(board.show(ui, &statements), Action::None));
+                assert!(matches!(board.show(ui, &statements, &store), Action::None));
             });
             output.textures_delta.clear();
             assert!(!output.shapes.is_empty());

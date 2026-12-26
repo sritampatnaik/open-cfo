@@ -50,6 +50,7 @@ extension View {
 struct CapsuleAction: ButtonStyle {
     var iconOnly = false
     var prominent = false
+    var disabledOpacity = 0.45
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -60,7 +61,7 @@ struct CapsuleAction: ButtonStyle {
             .frame(width: iconOnly ? 32 : nil, height: 32)
             .foregroundStyle(prominent ? Color.paper : .ink)
             .background(prominent ? Color.action : .highlight, in: Capsule())
-            .contentShape(Rectangle()).opacity(!enabled ? 0.45 : configuration.isPressed ? 0.70 : 1)
+            .contentShape(Rectangle()).opacity(!enabled ? disabledOpacity : configuration.isPressed ? 0.70 : 1)
     }
 }
 

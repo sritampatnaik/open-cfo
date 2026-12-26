@@ -105,6 +105,25 @@ public struct Statement: Codable, Identifiable, Sendable, Equatable {
         if entries.contains(where: { !$0.valid }) { return "Check transaction dates, descriptions and amounts." }
         return nil
     }
+
+    /// A bank may regenerate a PDF with different metadata. Compare the
+    /// multiset of postings, ignoring row order and local categorization.
+    public func resembles(_ other: Statement) -> Bool {
+        guard !entries.isEmpty, entries.count == other.entries.count,
+              bank.lowercased() == other.bank.lowercased(), kind == other.kind, currency == other.currency,
+              start == other.start, end == other.end else { return false }
+        struct Posting: Hashable {
+            let date: String
+            let detail: String
+            let cents: Int64
+        }
+        func counts(_ rows: [Entry]) -> [Posting: Int] {
+            rows.reduce(into: [:]) { counts, row in
+                counts[Posting(date: row.date, detail: row.detail.lowercased(), cents: row.cents), default: 0] += 1
+            }
+        }
+        return counts(entries) == counts(other.entries)
+    }
 }
 
 public struct MonthSummary {

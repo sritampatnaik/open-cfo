@@ -112,7 +112,8 @@ struct ImportSheet: View {
     }
 
     private func scan() async {
-        var seen = Set(library.statements.map(\.id))
+        var known = library.statements
+        var seen = Set(known.map(\.id))
         for index in drafts.indices {
             if Task.isCancelled { return }
             do {
@@ -120,6 +121,11 @@ struct ImportSheet: View {
                 seen.insert(result.statement.id)
                 drafts[index].statement = result.statement
                 drafts[index].warnings = result.warnings
+                if let match = known.first(where: result.statement.resembles) {
+                    drafts[index].warnings.insert("Possible duplicate of \(match.filename). Unchecked to avoid double counting.", at: 0)
+                    drafts[index].included = false
+                }
+                known.append(result.statement)
             } catch {
                 drafts[index].error = error.localizedDescription
                 drafts[index].included = false

@@ -1,8 +1,8 @@
 # Open CFO
 
-An early native macOS app scaffold. The SwiftUI and AppKit shell opens a single
-OpenBoard-inspired window with a sidebar, empty workspace and inspector. There
-are no finance features, sample records or packaged downloads.
+A native macOS statement library. Import multiple bank and credit card PDFs,
+review the suggested transactions, then explore monthly cash flow, spending
+categories and the original statements in a three-pane workspace.
 
 ## Run on a Mac
 
@@ -21,24 +21,49 @@ The script runs `swift run OpenCFO` from the package root. To build without
 launching, run `swift build --product OpenCFO`. Alternatively, open `Package.swift`
 in Xcode, choose **OpenCFO** and **My Mac**, then press ⌘R.
 
-To check the shell, resize the panes, toggle the sidebar with its toolbar button
-and toggle the inspector with ⌥⌘I. Closing the window quits the app.
+## Import and review
+
+1. Press ⌘O to choose one or more PDFs, or drop them into the window. Each
+   file can be up to 100 MB and 500 pages. Use unlocked copies.
+2. Check each file against **View PDF**. Fix the bank, account type, currency,
+   period, signs and rows as needed. Negative amounts are outflows. Uncheck
+   files to skip them. Nothing is saved until you click **Import**.
+3. Select a month. PDFs are filed by the last day of their statement period.
+   Transactions appear in their own calendar month, with a link back to the
+   source even for cross-month statements. Each currency has separate totals.
+   Transfers are visible but excluded from cash flow and category spending.
+   Positive refunds count as inflows; spending shows gross outflows.
+4. Click a category to filter, search for a transaction, or select a row to
+   change its category. Toggle the inspector with ⌥⌘I to view, edit or remove
+   a saved statement. Removing a statement does not change the original file.
+
+Extraction uses PDFKit, with local Vision OCR for pages without text. It
+looks for date-led rows with a description and a two-decimal amount. Numeric
+dates default to day-first except for recognized US formats. Unsigned values
+may be inferred from running balances or descriptions. Bank layouts, wrapped
+rows, foreign amounts and scans can produce wrong or missing transactions.
+**Always reconcile against the PDF.** Exact copies are skipped; matching
+postings in regenerated statements are flagged and unchecked by default.
+Overlapping periods are not automatically reconciled.
 
 ## Storage and tests
 
-`Sources/OpenCFOStorage` is a standalone Swift library that uses the system
-SQLite C API through `Sources/CSQLite`. It opens in memory by default or at an
-explicit file path. It accepts fixed SQL statements only. The shell does not
-open a database or install a schema.
+The app keeps imported PDFs and transaction data in
+`~/Library/Application Support/OpenCFO/ledger.sqlite` on the Mac. The database
+is not separately encrypted; use FileVault and check your backup settings.
+Classification uses local merchant and description rules, with manual
+corrections. The app makes no OpenAI or other network requests. It does not
+require an API key.
 
 ```sh
 swift test
 ```
 
-The tests cover in-memory isolation, reopening a temporary database and handling
-SQL and open errors. They also run on Linux with Swift, `pkg-config` and SQLite
-development headers (`libsqlite3-dev` on Ubuntu). Only the storage targets are
-available on Linux; a passing test there does not verify the Mac app.
+Tests cover SQLite persistence, corrections, duplicates, cross-year statements,
+categories, currency separation and cash flow. macOS also tests reading a
+generated PDF and detecting changes between review and import. The storage
+targets can run on Linux with Swift, `pkg-config` and SQLite development headers
+(`libsqlite3-dev` on Ubuntu); a passing test there does not verify the Mac app.
 
 ## Landing page
 

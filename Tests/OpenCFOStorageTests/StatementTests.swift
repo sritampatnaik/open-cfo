@@ -70,6 +70,16 @@ final class StatementTests: XCTestCase {
         XCTAssertEqual(result.statement.entries.map(\.category), [.income, .dining])
     }
 
+    func testRegeneratedPDFWithSamePostings() {
+        let saved = parse(example).statement
+        var regenerated = parse(example, id: "two").statement
+        regenerated.entries.reverse()
+        regenerated.entries[0].category = .other
+        XCTAssertTrue(saved.resembles(regenerated))
+        regenerated.entries[0].cents += 1
+        XCTAssertFalse(saved.resembles(regenerated))
+    }
+
     func testAmbiguousStatementsRequireCorrection() {
         var statement = parse("01/04/26 Unclassified +1.00").statement
         XCTAssertEqual(statement.entries.first?.category, .other)

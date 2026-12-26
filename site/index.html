@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open CFO for Mac</title>
+  <meta name="description" content="Build the early Open CFO Mac app from source. A native SwiftUI and AppKit shell with a separate SQLite library.">
+  <link rel="icon" type="image/svg+xml" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <strong>
+      <img src="mark.svg" width="30" height="30" alt="">
+      Open CFO
+    </strong>
+    <a href="https://github.com/sritampatnaik/open-cfo">View on GitHub <span aria-hidden="true">↗</span></a>
+  </header>
+  <main>
+    <section class="hero">
+      <div>
+        <p class="status">Early development</p>
+        <h1>Open CFO<br><em>for Mac</em></h1>
+        <p>An open-source finance app for macOS. The first build opens an empty three-pane workspace. Finance tools aren’t available yet.</p>
+        <a class="button" href="#build">Run from source <span aria-hidden="true">↓</span></a>
+      </div>
+      <img src="workspace.svg" width="720" height="540" alt="Illustration of the Open CFO sidebar, empty workspace and inspector.">
+    </section>
+    <section id="build">
+      <div>
+        <h2>Run from source</h2>
+        <p>On macOS 14 or later, install Xcode 15 or newer or its Command Line Tools. Then run these commands in Terminal.</p>
+      </div>
+      <pre><code>git clone https://github.com/<wbr>sritampatnaik/<wbr>open-cfo.git
+cd open-cfo
+./scripts/run.sh</code></pre>
+    </section>
+  </main>
+  <footer>
+    <span>SwiftUI · AppKit · SQLite</span>
+    <a href="https://github.com/sritampatnaik/open-cfo/blob/main/LICENSE">MIT License <span aria-hidden="true">↗</span></a>
+  </footer>
+</body>
+</html>

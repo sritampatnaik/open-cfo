@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 540">
+  <title>Open CFO workspace illustration</title>
+  <style>
+    @media (max-width: 450px) {
+      text { font-size: 17px; }
+      #empty { font-size: 21px; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#ffbd83"/>
+      <stop offset=".62" stop-color="#ffedd0"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2=".3" y2="1">
+      <stop stop-color="#f27241"/>
+      <stop offset="1" stop-color="#ce3a19"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-25%" width="140%" height="165%">
+      <feDropShadow dy="18" stdDeviation="20" flood-color="#5d1d05" flood-opacity=".32"/>
+    </filter>
+    <clipPath id="frame">
+      <rect x="54" y="96" width="612" height="348" rx="14"/>
+    </clipPath>
+  </defs>
+  <rect width="720" height="540" fill="url(#sky)"/>
+  <circle cx="540" cy="125" r="88" fill="#fff1bd"/>
+  <path fill="#ffa567" d="M0 158Q137 74 328 258T720 143V540H0Z"/>
+  <path fill="url(#ridge)" d="M0 278C210 76 354 503 720 229V540H0Z"/>
+  <path fill="#a12b1e" d="M0 435C175 349 362 581 720 346V540H0Z"/>
+  <path fill="#662327" d="M0 455C178 595 513 385 720 498V540H0Z"/>
+  <rect x="54" y="96" width="612" height="348" rx="14" fill="white" filter="url(#shadow)"/>
+  <g clip-path="url(#frame)" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="13" fill="#222">
+    <path fill="#f1f0ef" d="M54 96h138v348H54z"/>
+    <path fill="#fafafa" d="M505 96h161v348H505z"/>
+    <path stroke="#dbdad9" d="M192 96v348m313-348v348M192 142h474"/>
+    <circle cx="75" cy="119" r="5.5" fill="#ff6059"/>
+    <circle cx="93" cy="119" r="5.5" fill="#ffbd44"/>
+    <circle cx="111" cy="119" r="5.5" fill="#28c840"/>
+    <g stroke="#717171" stroke-width="1.5" fill="none">
+      <rect x="156" y="112" width="18" height="14" rx="3"/>
+      <rect x="628" y="112" width="18" height="14" rx="3"/>
+      <path d="M162 112v14m478-14v14"/>
+    </g>
+    <text x="210" y="124" font-weight="600">Open CFO</text>
+    <g fill="none" stroke="#167cef" stroke-width="1.5">
+      <rect x="73" y="157" width="5" height="5" rx="1"/>
+      <rect x="81" y="157" width="5" height="5" rx="1"/>
+      <rect x="73" y="165" width="5" height="5" rx="1"/>
+      <rect x="81" y="165" width="5" height="5" rx="1"/>
+      <rect x="328" y="245" width="40" height="30" rx="5" stroke-width="2"/>
+      <path d="M341 246v28m14-28v28"/>
+    </g>
+    <text x="96" y="168">Workspace</text>
+    <text x="522" y="168" font-weight="600">Inspector</text>
+    <g text-anchor="middle">
+      <text id="empty" x="348" y="302" font-size="16" font-weight="500">Empty workspace</text>
+      <text x="586" y="302" fill="#767676">No selection</text>
+    </g>
+  </g>
+</svg>

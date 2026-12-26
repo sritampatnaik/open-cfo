@@ -107,7 +107,7 @@ fn date(token: &str, closing: Option<NaiveDate>, month_first: bool) -> Option<Na
     NaiveDate::from_ymd_opt(year, month, day)
 }
 
-fn amounts(line: &str) -> impl Iterator<Item = Match<'_>> {
+pub(crate) fn amounts(line: &str) -> impl Iterator<Item = Match<'_>> {
     // Check the boundaries outside the regex: never round a longer decimal
     // or extract an amount from the fractional part of another number.
     MONEY.find_iter(line).filter(move |m| {
@@ -118,7 +118,7 @@ fn amounts(line: &str) -> impl Iterator<Item = Match<'_>> {
     })
 }
 
-fn magnitude(token: &str) -> Option<i64> {
+pub(crate) fn magnitude(token: &str) -> Option<i64> {
     token
         .bytes()
         .filter(u8::is_ascii_digit)
@@ -272,6 +272,49 @@ const INCOMING: &[&str] = &[
     "CREDIT TRANSFER",
 ];
 
+// Reconstruct a minimal header instead of forwarding the address block. Only
+// include candidate posting lines, never the filename or local identifiers.
+fn preview(statement: &Statement, lines: &[String]) -> String {
+    static PRIVATE_LINE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(account holder|cardholder|name|address|birth|nric|passport|iban|telephone|mobile no|social security|customer id|account (number|no))\b").unwrap()
+    });
+    static IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\S+@\S+|(?:https?://|www\.)\S+|\b[a-z]{1,4}\d{5,}[a-z0-9]*\b|(?:\d{2,4}[ -]){2,}\d{2,4}\b|\d{4,}").unwrap()
+    });
+    let mut body = String::new();
+    for line in lines {
+        if PRIVATE_LINE.is_match(line) || (amounts(line).next().is_none() && !DATES.is_match(line))
+        {
+            continue;
+        }
+        // Protect actual dates and monetary amounts from numeric masking.
+        let mut cursor = 0;
+        let mut fields: Vec<_> = DATES.find_iter(line).chain(amounts(line)).collect();
+        fields.sort_by_key(|m| m.start());
+        for field in fields {
+            if field.start() < cursor {
+                continue;
+            }
+            body.push_str(&IDENTIFIER.replace_all(&line[cursor..field.start()], "[masked]"));
+            body.push_str(field.as_str());
+            cursor = field.end();
+        }
+        body.push_str(&IDENTIFIER.replace_all(&line[cursor..], "[masked]"));
+        body.push('\n');
+        if body.len() > crate::ai::MAX_BYTES {
+            // Never offer a silently truncated statement for extraction.
+            return String::new();
+        }
+    }
+    if body.is_empty() {
+        return body;
+    }
+    format!(
+        "{} · {} · {} · {} to {}\n{}",
+        statement.bank, statement.kind, statement.currency, statement.start, statement.end, body
+    )
+}
+
 /// Returns a draft: even with a known period, inferred signs need review.
 pub fn parse(text: &str, filename: &str, id: &str) -> ParseResult {
     let lines = rows(text);
@@ -392,6 +435,7 @@ pub fn parse(text: &str, filename: &str, id: &str) -> ParseResult {
         entries,
     };
     ParseResult {
+        preview: preview(&statement, &lines),
         statement,
         warnings,
     }

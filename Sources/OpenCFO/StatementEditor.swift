@@ -94,10 +94,7 @@ private struct EditableEntry: View {
             TextField("±0.00", text: $amount)
                 .multilineTextAlignment(.trailing).monospacedDigit().frame(width: 96)
                 .onChange(of: amount) { _, text in
-                    if text.range(of: #"^[+-]?[0-9]{1,12}(\.[0-9]{0,2})?$"#, options: .regularExpression) != nil,
-                       let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) {
-                        entry.cents = NSDecimalNumber(decimal: value * 100).int64Value
-                    } else { entry.cents = 0 }
+                    entry.cents = Entry.parseCents(text) ?? 0
                 }
             Button("Remove row", systemImage: "minus.circle", action: remove)
                 .buttonStyle(.borderless).labelStyle(.iconOnly)

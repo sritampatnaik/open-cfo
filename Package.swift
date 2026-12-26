@@ -1,21 +1,25 @@
 // swift-tools-version: 5.9
+import Foundation
 import PackageDescription
+
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+let profile = ProcessInfo.processInfo.environment["OPEN_CFO_RUST_PROFILE"] == "release" ? "release" : "debug"
 
 let package = Package(
     name: "OpenCFO",
     platforms: [.macOS(.v14)],
     products: [
-        .library(name: "OpenCFOStorage", targets: ["OpenCFOStorage"])
+        .library(name: "OpenCFOStorage", targets: ["OpenCFOStorage"]),
+        .executable(name: "OpenCFO", targets: ["OpenCFO"])
     ],
     targets: [
-        .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3", providers: [.apt(["libsqlite3-dev"])]),
-        .target(name: "OpenCFOStorage", dependencies: ["CSQLite"]),
+        .systemLibrary(name: "COpenCFO"),
+        .target(name: "OpenCFOStorage", dependencies: ["COpenCFO"], linkerSettings: [
+            .unsafeFlags(["-L", root.appendingPathComponent("target/\(profile)").path]),
+            .linkedLibrary("open_cfo_core"),
+            .linkedLibrary("sqlite3")
+        ]),
+        .executableTarget(name: "OpenCFO", dependencies: ["OpenCFOStorage"]),
         .testTarget(name: "OpenCFOStorageTests", dependencies: ["OpenCFOStorage"])
     ]
 )
-
-// Keep the storage tests runnable on hosts without the macOS SDK.
-#if os(macOS)
-package.products.append(.executable(name: "OpenCFO", targets: ["OpenCFO"]))
-package.targets.append(.executableTarget(name: "OpenCFO", dependencies: ["OpenCFOStorage"]))
-#endif

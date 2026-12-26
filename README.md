@@ -1,32 +1,49 @@
 # Open CFO
 
-A native macOS statement library. Import multiple bank and credit card PDFs,
+A local statement library for macOS, Windows and Linux. Import multiple bank and credit card PDFs,
 review the suggested transactions, then explore monthly cash flow, spending
 categories and the original statements in a workspace inspired by
 [OpenBoard for Mac](https://github.com/igorsyrbu/openboard).
 
-## Run on a Mac
+## Run from source
 
-Use macOS 14 or later with Xcode 15 or newer, or the corresponding Command Line
-Tools (`xcode-select --install`). Swift 5.9 or later and the macOS SDK are required.
-The SDK provides SQLite; there are no third-party Swift dependencies.
+Install current stable Rust and Cargo with [rustup](https://rustup.rs/) and Git.
+These are source builds; there are no packaged installers yet.
 To try an unmerged branch, add `--branch <branch-name>` after `git clone`.
 
 ```sh
 git clone https://github.com/sritampatnaik/open-cfo.git
 cd open-cfo
-./scripts/run.sh
 ```
 
-The script runs `swift run OpenCFO` from the package root. To build without
-launching, run `swift build --product OpenCFO`. Alternatively, open `Package.swift`
-in Xcode, choose **OpenCFO** and **My Mac**, then press ⌘R.
+**Windows and Linux:** run the portable Rust desktop app. Windows needs the
+MSVC toolchain with the Visual Studio C++ build tools and Windows SDK. Linux
+needs a C compiler and linker (`build-essential` on Ubuntu), a Wayland or X11
+desktop with OpenGL, and a working file chooser portal (`xdg-desktop-portal`
+and the backend for your desktop). SQLite is bundled on both platforms.
+
+```sh
+cargo run --locked -p open-cfo-desktop
+```
+
+**macOS:** use macOS 14 or later with Xcode 15 or newer or the corresponding
+Command Line Tools (`xcode-select --install`). Run `./scripts/run.sh` to build
+the Rust library and launch the native SwiftUI app. You can also run the Cargo
+command above on a Mac. Both clients share the same local ledger; use one at
+a time, as neither watches for edits from another process.
+
+The shared `core/` crate handles statement parsing, categories, validation,
+duplicates, monthly totals and SQLite storage. The `desktop/` client uses
+egui and a Rust PDF text extractor. The SwiftUI client calls the same core
+through a C interface and uses PDFKit and Vision for document display and
+on-device OCR. There is no sync service.
 
 ## Import and review
 
-1. Press ⌘O to choose one or more PDFs, or drop them into the window. Each
-   file can be up to 100 MB and 500 pages. Use unlocked copies.
-2. Check each file against **View PDF**. Fix the bank, account type, currency,
+1. Press Ctrl+O (⌘O on Mac) to choose one or more unlocked PDFs. Each
+   file can be up to 100 MB and 500 pages. The native Mac window also accepts drops.
+2. Compare each file with the extracted rows (**View PDF** on native Mac).
+   Fix the bank, account type, currency,
    period, signs and rows as needed. Negative amounts are outflows. Uncheck
    files to skip them. Nothing is saved until you click **Import**.
 3. Select a month. PDFs are filed by the last day of their statement period.
@@ -35,14 +52,15 @@ in Xcode, choose **OpenCFO** and **My Mac**, then press ⌘R.
    Transfers are visible but excluded from cash flow and category spending.
    Positive refunds count as inflows; spending shows gross outflows.
 4. Use **Overview** to scan inflow, outflow and net cash flow. Click a
-   category or use ⌘K to search the month's **Transactions**, including transfers.
-   Select a card or row to inspect it and change its category.
-5. Open **Statements** or toggle the inspector with ⌥⌘I to view, edit or
-   remove a saved statement. Removing a statement does not change the original
-   file. Drag the sidebar and inspector edges to resize them, or press ⌘S
-   to toggle the sidebar.
+   category or use Ctrl+K (⌘K on Mac) to search the month's **Transactions**,
+   including transfers. Change a category in the transaction list or Mac inspector.
+5. Open **Statements** to edit or remove a statement. The portable app can
+   export the saved PDF with **Save PDF as…**. Removing a statement does not
+   change the original file. In the native Mac app, press ⌥⌘I to toggle
+   the inspector or ⌘S to toggle the sidebar.
 
-Extraction uses PDFKit, with local Vision OCR for pages without text. It
+The portable client needs searchable PDFs for automatic extraction. For
+image-only scans, enter rows manually or use the native Mac app's OCR. The parser
 looks for date-led rows with a description and a two-decimal amount. Numeric
 dates default to day-first except for recognized US formats. Unsigned values
 may be inferred from running balances or descriptions. Bank layouts, wrapped
@@ -53,22 +71,32 @@ Overlapping periods are not automatically reconciled.
 
 ## Storage and tests
 
-The app keeps imported PDFs and transaction data in
-`~/Library/Application Support/OpenCFO/ledger.sqlite` on the Mac. The database
-is not separately encrypted; use FileVault and check your backup settings.
+Imported PDFs and transactions stay in one SQLite database:
+
+- Windows: `%LOCALAPPDATA%\OpenCFO\ledger.sqlite`
+- Linux: `$XDG_DATA_HOME/OpenCFO/ledger.sqlite` (default `~/.local/share/OpenCFO/ledger.sqlite`)
+- macOS: `~/Library/Application Support/OpenCFO/ledger.sqlite` (existing libraries open without conversion)
+
+The database is not separately encrypted; use disk encryption and check your backup settings.
 Classification uses local merchant and description rules, with manual
 corrections. The app makes no OpenAI or other network requests. It does not
 require an API key.
 
 ```sh
+cargo test --workspace --locked
+
+# Additional macOS integration tests. Rebuild the static library before SwiftPM.
+cargo build --locked -p open-cfo-core
 swift test
 ```
 
-Tests cover SQLite persistence, corrections, duplicates, cross-year statements,
-categories, currency separation and cash flow. macOS also tests reading a
-generated PDF and detecting changes between review and import. The storage
-targets can run on Linux with Swift, `pkg-config` and SQLite development headers
-(`libsqlite3-dev` on Ubuntu); a passing test there does not verify the Mac app.
+For a native Mac release build, run `cargo build --release --locked -p open-cfo-core`
+then `OPEN_CFO_RUST_PROFILE=release swift build -c release --product OpenCFO`.
+
+Tests cover generated searchable PDFs, compatibility with the existing Mac ledger,
+corrections, duplicates, cross-year statements, categories, currencies, cash
+flow, and headless rendering of the portable workspace and editor. macOS also
+tests the Swift bridge, PDFKit and detecting changes between review and import.
 
 ## Landing page
 

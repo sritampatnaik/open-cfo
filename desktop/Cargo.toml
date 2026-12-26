@@ -1,0 +1,15 @@
+[package]
+name = "open-cfo-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "open-cfo"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "system_fonts", "clipboard", "wayland", "x11"] }
+open-cfo-core = { path = "../core", features = ["pdf"] }
+rfd = "0.18.0"

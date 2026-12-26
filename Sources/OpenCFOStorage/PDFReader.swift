@@ -1,5 +1,4 @@
 #if os(macOS)
-import CryptoKit
 import PDFKit
 import Vision
 
@@ -30,19 +29,15 @@ public actor PDFReader {
         return try Data(contentsOf: url)
     }
 
-    private func digest(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-    }
-
     public func original(_ url: URL, matching id: String) throws -> Data {
         let data = try read(url)
-        guard digest(data) == id else { throw PDFReadError.changed }
+        guard try RustCore.digest(data) == id else { throw PDFReadError.changed }
         return data
     }
 
     public func extract(_ url: URL, excluding ids: Set<String>) throws -> ParseResult {
         let data = try read(url)
-        let id = digest(data)
+        let id = try RustCore.digest(data)
         guard !ids.contains(id) else { throw PDFReadError.duplicate }
         guard let pdf = PDFDocument(data: data) else { throw PDFReadError.invalid }
         guard !pdf.isLocked else { throw PDFReadError.locked }
@@ -62,7 +57,7 @@ public actor PDFReader {
             }
             pages.append(text)
         }
-        let parsed = StatementParser.parse(text: pages.joined(separator: "\n"), filename: url.lastPathComponent, id: id)
+        let parsed = try StatementParser.parse(text: pages.joined(separator: "\n"), filename: url.lastPathComponent, id: id)
         guard usedOCR else { return parsed }
         return ParseResult(statement: parsed.statement, warnings: ["Scan detected. Check OCR results."] + parsed.warnings)
     }

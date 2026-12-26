@@ -1,0 +1,131 @@
+import XCTest
+import OpenCFOStorage
+#if os(macOS)
+import PDFKit
+#endif
+
+final class StatementTests: XCTestCase {
+    private let example = """
+        DBS Savings Account Statement SGD
+        Period: 01/12/2025 to 31/01/2026
+        Date Description Amount Balance
+        Opening balance 120.00
+        31 Dec Cafe 5.00 115.00
+        01 Jan Salary 1,100.43 1,215.43
+        03 Jan MRT 12.31 DR 1,203.12
+        04 Jan Credit Card Payment -100.00 1,103.12
+        31 Jan Closing balance 1,103.12
+        """
+
+    private func parse(_ text: String, id: String = "one") -> ParseResult {
+        StatementParser.parse(text: text, filename: "April's savings.pdf", id: id)
+    }
+
+    func testCrossYearAndExactMonthlyTotals() {
+        let statement = parse(example).statement
+        XCTAssertNil(statement.validationError)
+        XCTAssertEqual(statement.bank, "DBS")
+        XCTAssertEqual(statement.kind, .debit)
+        XCTAssertEqual(statement.start, "2025-12-01")
+        XCTAssertEqual(statement.end, "2026-01-31")
+        XCTAssertEqual(statement.month, "2026-01")
+        XCTAssertEqual(statement.entries.map(\.cents), [-500, 110043, -1231, -10000])
+        XCTAssertEqual(statement.entries.map(\.category), [.dining, .income, .transport, .transfer])
+        XCTAssertEqual(statement.entries.first?.month, "2025-12")
+        var other = statement
+        other.currency = "USD"
+        let summary = MonthSummary([statement, other], month: "2026-01", currency: "SGD")
+        XCTAssertEqual(summary.inflow, Decimal(110043) / 100)
+        XCTAssertEqual(summary.outflow, Decimal(1231) / 100)
+        XCTAssertEqual(summary.entries.count, 3)
+        XCTAssertEqual(summary.spending, [.transport: Decimal(1231) / 100])
+    }
+
+    func testCardSignsPostedDatesAndUncertainty() {
+        let result = parse("""
+            OCBC Credit Card Statement S$
+            Statement Date 30 April 2026
+            03 APR 02 APR Amazon 32.15
+            04 APR Refund 12.15 CR
+            05/04/2026 Cafe ($4.50)
+            2026-04-06 NETFLIX -SGD 15.50
+            31/04/2026 invalid 12.00
+            """)
+        XCTAssertEqual(result.statement.kind, .credit)
+        XCTAssertEqual(result.statement.start, "2026-04-03")
+        XCTAssertEqual(result.statement.end, "2026-04-30")
+        XCTAssertEqual(result.statement.entries.map(\.cents), [-3215, 1215, -450, -1550])
+        XCTAssertEqual(result.statement.entries.first?.category, .shopping)
+        XCTAssertEqual(result.statement.entries.last?.category, .subscriptions)
+        XCTAssertEqual(result.warnings.count, 3)
+    }
+
+    func testAmbiguousStatementsRequireCorrection() {
+        var statement = parse("01/04/26 Unclassified +1.00").statement
+        XCTAssertEqual(statement.entries.first?.category, .other)
+        XCTAssertEqual(statement.kind, .unknown)
+        XCTAssertNotNil(statement.validationError)
+        statement.kind = .debit
+        statement.bank = "Test"
+        statement.currency = "SGD"
+        XCTAssertNil(statement.validationError)
+        statement.start = "2026-02-29"
+        XCTAssertNotNil(statement.validationError)
+        XCTAssertTrue(parse("No rows").statement.entries.isEmpty)
+    }
+
+    func testStoreReopenEditDeleteDuplicateAndPDFIntegrity() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var statement = parse(example).statement
+        let pdf = Data([0, 1, 255, 0])
+        do {
+            let store = try StatementStore(path: file.path)
+            try await store.insert(statement, pdf: pdf)
+            do {
+                try await store.insert(statement, pdf: Data([5]))
+                XCTFail("Duplicate should not overwrite original")
+            } catch is SQLiteError {}
+        }
+        let store = try StatementStore(path: file.path)
+        statement.entries[0].category = .other
+        try await store.update(statement)
+        let rows = try await store.all()
+        let saved = try await store.document(statement.id)
+        XCTAssertEqual(rows, [statement])
+        XCTAssertEqual(saved, pdf)
+        try await store.remove(statement.id)
+        let empty = try await store.all()
+        XCTAssertTrue(empty.isEmpty)
+    }
+
+    #if os(macOS)
+    func testActualPDFImportAndChangeDetection() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var bounds = CGRect(x: 0, y: 0, width: 640, height: 840)
+        let context = try XCTUnwrap(CGContext(file as CFURL, mediaBox: &bounds, nil))
+        context.beginPDFPage(nil)
+        let font = CTFontCreateWithName("Helvetica" as CFString, 14, nil)
+        for (index, line) in example.components(separatedBy: "\n").enumerated() {
+            context.textPosition = CGPoint(x: 30, y: 800 - index * 20)
+            let text = NSAttributedString(string: line, attributes: [.font: font])
+            CTLineDraw(CTLineCreateWithAttributedString(text), context)
+        }
+        context.endPDFPage()
+        context.closePDF()
+        let reader = PDFReader()
+        let draft = try await reader.extract(file, excluding: []).statement
+        XCTAssertEqual(draft.entries.map(\.cents), [-500, 110043, -1231, -10000])
+        do {
+            _ = try await reader.extract(file, excluding: [draft.id])
+            XCTFail("Expected duplicate")
+        } catch PDFReadError.duplicate {}
+        try Data([1]).write(to: file)
+        do {
+            _ = try await reader.original(file, matching: draft.id)
+            XCTFail("Changed document should not be saved")
+        } catch PDFReadError.changed {}
+    }
+    #endif
+}

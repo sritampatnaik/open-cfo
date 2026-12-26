@@ -21,6 +21,20 @@ final class StatementTests: XCTestCase {
         try StatementParser.parse(text: text, filename: "April's savings.pdf", id: id)
     }
 
+    func testOpenAIReviewIsSeparateFromTheLedgerAndRequiresAKey() async throws {
+        let draft = try parse(example + "\n02 Jan Books 1234567890 -12.00")
+        XCTAssertTrue(draft.preview.contains("Books [masked]"))
+        XCTAssertFalse(draft.preview.contains("1234567890"))
+        XCTAssertFalse(draft.preview.contains(draft.statement.filename))
+        XCTAssertTrue(draft.statement.entries.last?.detail.contains("1234567890") == true)
+        do {
+            _ = try await StatementParser.analyze(approvedText: draft.preview, apiKey: "")
+            XCTFail("An empty API key should be rejected before sending")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Enter a valid OpenAI API key.")
+        }
+    }
+
     func testCrossYearAndExactMonthlyTotals() throws {
         let statement = try parse(example).statement
         XCTAssertNil(statement.validationError)

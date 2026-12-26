@@ -67,11 +67,24 @@ public struct Statement: Codable, Identifiable, Sendable, Equatable {
 public struct ParseResult: Decodable, Sendable {
     public let statement: Statement
     public var warnings: [String]
+    public let preview: String
 }
 
 public enum StatementParser {
     public static func parse(text: String, filename: String, id: String) throws -> ParseResult {
         try RustCore.call("parse", ["text": text, "filename": filename, "id": id])
+    }
+
+    public static func analyze(approvedText: String, apiKey: String) async throws -> [Entry] {
+        // The synchronous Rust HTTP client must not block the main actor.
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let rows: [Entry] = try RustCore.call("analyze", ["text": approvedText, "key": apiKey])
+                    continuation.resume(returning: rows)
+                } catch { continuation.resume(throwing: error) }
+            }
+        }
     }
 }
 

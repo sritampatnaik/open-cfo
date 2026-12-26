@@ -28,7 +28,7 @@
     <section class="hero">
       <div class="wrap">
         <h1>Personal finance,<br>kept personal.</h1>
-        <p>See your cash flow and spending across bank and card statements. Your data stays on your computer.</p>
+        <p>See your cash flow and spending across bank and card statements. Work offline or review a statement with OpenAI.</p>
         <div class="actions">
           <a class="button" id="hero-download" href="#download">Download Open CFO</a>
           <a href="workspace.mp4?v=2" id="demo">
@@ -61,10 +61,10 @@
     <div class="information">
       <section class="privacy" id="privacy">
         <div class="wrap split">
-          <h2>Your statements<br>stay with you.</h2>
+          <h2>Local by<br>default.</h2>
           <div>
-            <p>Drop in a stack of PDFs and review the transactions Open CFO finds. The app suggests categories from merchant names and descriptions, right on your device.</p>
-            <p>Your PDFs and ledger live in a local database. There’s no account to create, no bank connection, and no data sent to an AI service.</p>
+            <p>Drop in a stack of PDFs and review transactions and categories on your device. Your original PDFs and ledger stay local. No bank connection required.</p>
+            <p>Want a second pass? Review and edit the masked text for one statement before sending it to OpenAI. You decide whether to use the suggested rows.</p>
             <a href="https://github.com/sritampatnaik/open-cfo#storage-and-tests">See how storage works <span aria-hidden="true">↗</span></a>
           </div>
         </div>
@@ -75,6 +75,10 @@
           <details>
             <summary>Which statements can I import?</summary>
             <p>Start with unlocked bank or credit card PDFs with selectable text. You can choose several at once. The native Mac app can also read scanned pages using on-device text recognition.</p>
+          </details>
+          <details>
+            <summary>What does OpenAI receive?</summary>
+            <p>Only if you approve: the text you review, which can include dates, amounts and merchants, then transaction descriptions for categorization. Check for personal details the masking missed. Your API key is used for authentication and kept only for the import batch.</p>
           </details>
           <details>
             <summary>What if a transaction looks wrong?</summary>
@@ -90,7 +94,7 @@
           </details>
           <details>
             <summary>Is Open CFO free?</summary>
-            <p>Yes. There are no subscriptions or API keys. You can also <a href="https://github.com/sritampatnaik/open-cfo#run-from-source">build it from source</a> under the MIT license.</p>
+            <p>Yes. Offline imports need no subscription or API key. Optional OpenAI review uses your own key and incurs OpenAI API charges. You can also <a href="https://github.com/sritampatnaik/open-cfo#run-from-source">build it from source</a> under the MIT license.</p>
           </details>
         </div>
       </section>

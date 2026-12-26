@@ -14,6 +14,10 @@ enum Request {
         filename: String,
         id: String,
     },
+    Analyze {
+        text: String,
+        key: String,
+    },
     Suggest(String),
     ParseCents(String),
     Digest,
@@ -36,6 +40,7 @@ fn handle(store: Option<&Store>, request: Request, pdf: &[u8]) -> Result<Vec<u8>
     let store = || store.ok_or(Error::Invalid("Open the ledger first."));
     match request {
         Request::Parse { text, filename, id } => json(parse(&text, &filename, &id)),
+        Request::Analyze { text, key } => json(crate::ai::analyze(&text, &key)?),
         Request::Suggest(detail) => json(Category::suggest(&detail)),
         Request::ParseCents(text) => json(parse_cents(&text)),
         Request::Digest => json(digest(pdf)),

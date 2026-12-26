@@ -57,9 +57,9 @@ public actor PDFReader {
             }
             pages.append(text)
         }
-        let parsed = try StatementParser.parse(text: pages.joined(separator: "\n"), filename: url.lastPathComponent, id: id)
-        guard usedOCR else { return parsed }
-        return ParseResult(statement: parsed.statement, warnings: ["Scan detected. Check OCR results."] + parsed.warnings)
+        var parsed = try StatementParser.parse(text: pages.joined(separator: "\n"), filename: url.lastPathComponent, id: id)
+        if usedOCR { parsed.warnings.insert("Scan detected. Check OCR results.", at: 0) }
+        return parsed
     }
 
     private func recognize(_ page: PDFPage) throws -> String {

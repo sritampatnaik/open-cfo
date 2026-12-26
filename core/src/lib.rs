@@ -1,4 +1,5 @@
-//! Offline finance logic shared by the SwiftUI and portable desktop clients.
+//! Local finance logic shared by the SwiftUI and portable desktop clients.
+pub mod ai;
 mod ledger;
 mod parser;
 mod store;

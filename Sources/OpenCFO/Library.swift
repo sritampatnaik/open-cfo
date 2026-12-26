@@ -1,0 +1,132 @@
+import OpenCFOStorage
+import SwiftUI
+
+typealias Category = OpenCFOStorage.Category
+
+enum LedgerPage: String, CaseIterable {
+    case overview = "Overview"
+    case transactions = "Transactions"
+    case statements = "Statements"
+
+    var symbol: String {
+        switch self {
+        case .overview: "square.grid.2x2"
+        case .transactions: "square.stack.3d.up"
+        case .statements: "doc.on.doc"
+        }
+    }
+}
+
+@MainActor @Observable
+final class Library {
+    private var store: StatementStore?
+    private(set) var statements: [Statement] = []
+    private(set) var ready = false
+    var error: String?
+    var month: String?
+    var currency = ""
+    var selected: UUID?
+    var page = LedgerPage.overview
+    var category: Category?
+    var search = ""
+    var showsInspector = false
+
+    func navigate(_ page: LedgerPage, category: Category? = nil) {
+        self.page = page
+        self.category = category
+        search = ""
+        closeInspector()
+    }
+
+    func inspect(_ row: Entry) {
+        selected = row.id
+        showsInspector = true
+    }
+
+    func closeInspector() {
+        selected = nil
+        showsInspector = false
+    }
+
+    var sources: [Statement] {
+        statements.filter { statement in
+            statement.currency == currency &&
+                (statement.month == month || statement.entries.contains { $0.month == month })
+        }
+    }
+
+    var months: [String] {
+        var months = Set(statements.map(\.month))
+        for statement in statements { months.formUnion(statement.entries.map(\.month)) }
+        return months.sorted(by: >)
+    }
+
+    var currencies: [String] {
+        Set(statements.filter { $0.month == month || $0.entries.contains { $0.month == month } }
+            .map(\.currency)).sorted()
+    }
+
+    func open() async {
+        do {
+            let local = try StatementStore.local()
+            statements = try await local.all()
+            store = local
+            ready = true
+            select(months.first)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func select(_ newMonth: String?) {
+        if month != newMonth {
+            category = nil
+            search = ""
+            closeInspector()
+        }
+        month = newMonth
+        selected = nil
+        if !currencies.contains(currency) { currency = currencies.first ?? "" }
+    }
+
+    func save(_ statement: Statement, pdf: Data? = nil) async throws {
+        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        if let pdf {
+            try await store.insert(statement, pdf: pdf)
+            statements.insert(statement, at: 0)
+        } else {
+            try await store.update(statement)
+            if let index = statements.firstIndex(where: { $0.id == statement.id }) {
+                statements[index] = statement
+            }
+            if !months.contains(month ?? "") || !currencies.contains(currency) {
+                select(statement.month)
+            } else if let selected, !statement.entries.contains(where: { $0.id == selected && $0.month == month }) {
+                self.selected = nil
+            }
+        }
+    }
+
+    func remove(_ statement: Statement) async {
+        do {
+            guard let store else { return }
+            try await store.remove(statement.id)
+            statements.removeAll { $0.id == statement.id }
+            select(months.contains(month ?? "") ? month : months.first)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func document(_ id: String) async throws -> Data {
+        guard let store else { throw CocoaError(.fileReadUnknown) }
+        return try await store.document(id)
+    }
+}
+
+func monthLabel(_ month: String) -> String {
+    guard month.count == 7, let index = Int(month.suffix(2)), (1...12).contains(index) else { return month }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.locale = .current
+    return calendar.monthSymbols[index - 1] + " " + month.prefix(4)
+}
+
+func money(_ amount: Decimal, _ currency: String) -> String {
+    amount.formatted(.currency(code: currency).precision(.fractionLength(2)))
+}

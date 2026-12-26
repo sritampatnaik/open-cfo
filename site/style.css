@@ -210,8 +210,11 @@ footer .brand { font-size: 24px; }
   .hero small { display: none; }
   footer { min-height: 138px; flex-direction: column; justify-content: center; gap: 18px; }
 }
+@media (max-width: 420px) {
+  .actions { gap: 10px; flex-direction: column; }
+  .actions .button { min-width: 222px; }
+}
 @media (max-width: 365px) {
-  .actions { gap: 6px; flex-direction: column; }
   .switch button { font-size: 12px; }
 }
 @media (prefers-reduced-motion: no-preference) {

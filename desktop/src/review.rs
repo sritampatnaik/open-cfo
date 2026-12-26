@@ -474,6 +474,7 @@ impl Draft {
         let visible = ((ui.available_height() - 26.0 + gap) / stride)
             .floor()
             .max(1.0);
+        ui.spacing_mut().scroll.fade.strength = 0.0;
         let mut rows = ScrollArea::vertical()
             .id_salt("entries")
             .auto_shrink([false, false])
@@ -482,7 +483,8 @@ impl Draft {
         if added {
             rows = rows.vertical_scroll_offset(0.0);
         } else if let Some(i) = reveal_row {
-            rows = rows.vertical_scroll_offset(i as f32 * stride);
+            let last_start = s.entries.len().saturating_sub(visible as usize);
+            rows = rows.vertical_scroll_offset(i.min(last_start) as f32 * stride);
         }
         rows.show_rows(ui, height, s.entries.len(), |ui, range| {
             for i in range {
@@ -540,6 +542,36 @@ fn field(ui: &mut Ui, title: &str, text: &mut String, width: f32) {
         ui.weak(title);
         ui.add(TextEdit::singleline(text).desired_width(width));
     });
+}
+
+#[test]
+fn opening_a_late_transaction_keeps_focus_stable_from_the_first_frame() {
+    let mut statement = open_cfo_core::parse("", "statement.pdf", "synthetic").statement;
+    for _ in 0..11 {
+        statement
+            .entries
+            .push(Entry::new("2026-06-20".into(), "Merchant".into(), -10));
+    }
+    let mut review = Review::edit(0, &statement, Some(8));
+    let ctx = egui::Context::default();
+    style::configure(&ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1120.0, 688.0));
+    let mut first_position = None;
+    for _ in 0..2 {
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
+        ctx.run_ui(input, |ui| {
+            review.show(ui, &[]);
+        })
+        .textures_delta
+        .clear();
+        let focused = ctx.memory(|memory| memory.focused()).unwrap();
+        let rect = ctx.read_response(focused).unwrap().rect;
+        assert!(screen.contains_rect(rect));
+        assert_eq!(*first_position.get_or_insert(rect.top()), rect.top());
+    }
 }
 
 #[test]

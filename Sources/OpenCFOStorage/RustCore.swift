@@ -48,6 +48,14 @@ enum RustCore {
     }
 }
 
+public enum OpenAIMode: String, Decodable, Sendable {
+    case off, enabled, paused
+}
+
+public enum OpenAIChange: Sendable {
+    case save(String), pause, resume, remove
+}
+
 public actor StatementStore {
     private let handle: OpaquePointer
 
@@ -58,6 +66,21 @@ public actor StatementStore {
     public static func local() throws -> StatementStore { try StatementStore(path: nil) }
 
     deinit { cfo_close(handle) }
+
+    public func openAIMode() throws -> OpenAIMode {
+        try JSONDecoder().decode(OpenAIMode.self, from: RustCore.raw("openaiMode", nil as String?, store: handle))
+    }
+
+    public func configureOpenAI(_ change: OpenAIChange) throws -> OpenAIMode {
+        let input: [String: String]
+        switch change {
+        case .save(let key): input = ["action": "save", "key": key]
+        case .pause: input = ["action": "pause"]
+        case .resume: input = ["action": "resume"]
+        case .remove: input = ["action": "remove"]
+        }
+        return try JSONDecoder().decode(OpenAIMode.self, from: RustCore.raw("configureOpenai", input, store: handle))
+    }
 
     public func all() throws -> [Statement] {
         try JSONDecoder().decode([Statement].self, from: RustCore.raw("all", nil as String?, store: handle))

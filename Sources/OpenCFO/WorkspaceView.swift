@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 struct WorkspaceView: View {
-    @State private var library = Library()
+    @Bindable var library: Library
     @AppStorage("sidebarWidth") private var sidebarWidth = 216.0
     @AppStorage("detailsWidth") private var detailsWidth = 288.0
     @State private var showsSidebar = true

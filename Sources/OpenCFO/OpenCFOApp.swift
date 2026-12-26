@@ -2,17 +2,23 @@ import AppKit
 import SwiftUI
 
 @main
+@MainActor
 struct OpenCFOApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var library = Library()
 
     var body: some Scene {
         Window("Open CFO", id: "workspace") {
-            WorkspaceView()
+            WorkspaceView(library: library)
                 .frame(minWidth: 840, minHeight: 500)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1220, height: 740)
         .windowResizability(.contentMinSize)
+
+        Settings {
+            OpenAISettings(library: library)
+        }
     }
 }
 

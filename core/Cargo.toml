@@ -15,6 +15,7 @@ pdf = ["dep:pdf-extract"]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 dirs = "6"
 iso_currency = "0.7"
+keyring = "4.2.0"
 pdf-extract = { version = "0.12", optional = true }
 regex = "1"
 rusqlite = "0.44"

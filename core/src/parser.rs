@@ -274,7 +274,7 @@ const INCOMING: &[&str] = &[
 
 // Reconstruct a minimal header instead of forwarding the address block. Only
 // include candidate posting lines, never the filename or local identifiers.
-fn preview(statement: &Statement, lines: &[String]) -> String {
+fn masked_text(statement: &Statement, lines: &[String]) -> String {
     static PRIVATE_LINE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)\b(account holder|cardholder|name|address|birth|nric|passport|iban|telephone|mobile no|social security|customer id|account (number|no))\b").unwrap()
     });
@@ -311,7 +311,7 @@ fn preview(statement: &Statement, lines: &[String]) -> String {
         body.push_str(&IDENTIFIER.replace_all(&line[cursor..], "[masked]"));
         body.push('\n');
         if header.len() + body.len() > crate::ai::MAX_BYTES {
-            // Never offer a silently truncated statement for extraction.
+            // Never send a silently truncated statement for extraction.
             return String::new();
         }
     }
@@ -441,7 +441,7 @@ pub fn parse(text: &str, filename: &str, id: &str) -> ParseResult {
         entries,
     };
     ParseResult {
-        preview: preview(&statement, &lines),
+        masked_text: masked_text(&statement, &lines),
         statement,
         warnings,
     }

@@ -14,7 +14,7 @@ OUTPUT = ROOT / "target" / "downloads"
 
 def package_mac(binary):
     # Preserve the bundle's permissions and ad-hoc code signature in the ZIP.
-    subprocess.run(["lipo", "-verify_arch", "arm64", binary], check=True)
+    subprocess.run(["lipo", binary, "-verify_arch", "arm64"], check=True)
     with tempfile.TemporaryDirectory() as tmp:
         app = Path(tmp) / "Open CFO.app"
         contents = app / "Contents"

@@ -115,8 +115,8 @@ struct ImportSheet: View {
     }
 
     private func scan() async {
-        var known = library.statements
-        var seen = Set(known.map(\.id))
+        var known = Dictionary(grouping: library.statements, by: \.month)
+        var seen = Set(library.statements.map(\.id))
         for index in drafts.indices {
             if Task.isCancelled { return }
             do {
@@ -124,11 +124,11 @@ struct ImportSheet: View {
                 seen.insert(result.statement.id)
                 drafts[index].statement = result.statement
                 drafts[index].warnings = result.warnings
-                if let match = known.first(where: result.statement.resembles) {
+                if let match = try known[result.statement.month]?.first(where: result.statement.resembles) {
                     drafts[index].warnings.insert("Possible duplicate of \(match.filename). Unchecked to avoid double counting.", at: 0)
                     drafts[index].included = false
                 }
-                known.append(result.statement)
+                known[result.statement.month, default: []].append(result.statement)
             } catch {
                 drafts[index].error = error.localizedDescription
                 drafts[index].included = false
@@ -157,6 +157,7 @@ struct ImportSheet: View {
             }
         }
         if let latest {
+            library.refreshSummaries()
             library.currency = latest.currency
             library.select(latest.month)
         }

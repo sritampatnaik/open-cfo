@@ -19,7 +19,7 @@ struct WorkspaceView: View {
     }
 
     var body: some View {
-        let summary = MonthSummary(library.statements, month: library.month ?? "", currency: library.currency)
+        let summary = library.summary
         let categories = Set(summary.entries.map(\.category)).sorted { $0.rawValue < $1.rawValue }
         let rows = library.page == .transactions ? summary.entries.filter { row in
             (library.category == nil || row.category == library.category) &&

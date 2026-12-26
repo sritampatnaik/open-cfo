@@ -1,0 +1,81 @@
+import COpenCFO
+import Foundation
+
+public struct CoreError: LocalizedError {
+    public let errorDescription: String?
+}
+
+/// All unsafe lifetimes stay here. Request buffers are borrowed by Rust for
+/// one synchronous call, and replies are copied before returning to Swift.
+enum RustCore {
+    private struct Request<T: Encodable>: Encodable {
+        let op: String
+        let data: T?
+    }
+
+    private static func unpack(_ reply: CfoReply) throws -> Data {
+        defer { cfo_free(reply) }
+        let bytes = Data(bytes: reply.bytes, count: reply.len)
+        if reply.failed { throw CoreError(errorDescription: String(decoding: bytes, as: UTF8.self)) }
+        return bytes
+    }
+
+    static func open(_ path: String?) throws -> OpaquePointer {
+        var handle: OpaquePointer?
+        let utf8 = Array((path ?? "").utf8)
+        _ = try utf8.withUnsafeBufferPointer { try unpack(cfo_open($0.baseAddress, $0.count, &handle)) }
+        guard let handle else { throw CoreError(errorDescription: "Could not open the ledger.") }
+        return handle
+    }
+
+    static func raw<T: Encodable>(_ op: String, _ input: T?, pdf: Data = Data(),
+                                  store: OpaquePointer? = nil) throws -> Data {
+        let request = try JSONEncoder().encode(Request(op: op, data: input))
+        return try request.withUnsafeBytes { requestBytes in
+            try pdf.withUnsafeBytes { pdfBytes in
+                try unpack(cfo_call(store, requestBytes.bindMemory(to: UInt8.self).baseAddress, requestBytes.count,
+                                    pdfBytes.bindMemory(to: UInt8.self).baseAddress, pdfBytes.count))
+            }
+        }
+    }
+
+    static func call<Input: Encodable, Output: Decodable>(_ op: String, _ input: Input) throws -> Output {
+        try JSONDecoder().decode(Output.self, from: raw(op, input))
+    }
+
+    static func digest(_ data: Data) throws -> String {
+        try JSONDecoder().decode(String.self, from: raw("digest", nil as String?, pdf: data))
+    }
+}
+
+public actor StatementStore {
+    private let handle: OpaquePointer
+
+    public init(path: String? = ":memory:") throws {
+        handle = try RustCore.open(path)
+    }
+
+    public static func local() throws -> StatementStore { try StatementStore(path: nil) }
+
+    deinit { cfo_close(handle) }
+
+    public func all() throws -> [Statement] {
+        try JSONDecoder().decode([Statement].self, from: RustCore.raw("all", nil as String?, store: handle))
+    }
+
+    public func insert(_ statement: Statement, pdf: Data) throws {
+        _ = try RustCore.raw("insert", statement, pdf: pdf, store: handle)
+    }
+
+    public func update(_ statement: Statement) throws {
+        _ = try RustCore.raw("update", statement, store: handle)
+    }
+
+    public func document(_ id: String) throws -> Data {
+        try RustCore.raw("document", id, store: handle)
+    }
+
+    public func remove(_ id: String) throws {
+        _ = try RustCore.raw("remove", id, store: handle)
+    }
+}

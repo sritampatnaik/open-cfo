@@ -21,6 +21,7 @@ enum LedgerPage: String, CaseIterable {
 final class Library {
     private var store: StatementStore?
     private(set) var statements: [Statement] = []
+    private var index: MonthSummary.Index = [:]
     private(set) var ready = false
     var error: String?
     var month: String?
@@ -48,28 +49,24 @@ final class Library {
         showsInspector = false
     }
 
+    var summary: MonthSummary { index[month ?? ""]?[currency] ?? MonthSummary() }
+    var months: [String] { index.keys.sorted(by: >) }
+    var currencies: [String] { index[month ?? ""]?.keys.sorted() ?? [] }
     var sources: [Statement] {
-        statements.filter { statement in
-            statement.currency == currency &&
-                (statement.month == month || statement.entries.contains { $0.month == month })
-        }
+        let ids = summary.sources
+        return statements.filter { ids.contains($0.id) }
     }
 
-    var months: [String] {
-        var months = Set(statements.map(\.month))
-        for statement in statements { months.formUnion(statement.entries.map(\.month)) }
-        return months.sorted(by: >)
-    }
-
-    var currencies: [String] {
-        Set(statements.filter { $0.month == month || $0.entries.contains { $0.month == month } }
-            .map(\.currency)).sorted()
+    func refreshSummaries() {
+        do { index = try MonthSummary.grouped(statements) }
+        catch { self.error = error.localizedDescription }
     }
 
     func open() async {
         do {
             let local = try StatementStore.local()
             statements = try await local.all()
+            index = try MonthSummary.grouped(statements)
             store = local
             ready = true
             select(months.first)
@@ -97,6 +94,7 @@ final class Library {
             if let index = statements.firstIndex(where: { $0.id == statement.id }) {
                 statements[index] = statement
             }
+            refreshSummaries()
             if !months.contains(month ?? "") || !currencies.contains(currency) {
                 select(statement.month)
             } else if let selected, !statement.entries.contains(where: { $0.id == selected && $0.month == month }) {
@@ -110,6 +108,7 @@ final class Library {
             guard let store else { return }
             try await store.remove(statement.id)
             statements.removeAll { $0.id == statement.id }
+            refreshSummaries()
             select(months.contains(month ?? "") ? month : months.first)
         } catch { self.error = error.localizedDescription }
     }

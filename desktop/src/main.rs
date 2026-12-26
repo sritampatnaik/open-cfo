@@ -1,0 +1,163 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+mod dashboard;
+mod review;
+mod style;
+
+use dashboard::{Action, Dashboard};
+use eframe::egui::{self, CentralPanel, Frame, Ui};
+use open_cfo_core::{Statement, Store};
+use review::{Decision, Review};
+use std::fs;
+
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1120.0, 720.0])
+            .with_min_inner_size([920.0, 540.0]),
+        renderer: eframe::Renderer::Glow,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Open CFO",
+        options,
+        Box::new(|cc| {
+            style::configure(&cc.egui_ctx);
+            Ok(Box::new(App(Workspace::open())))
+        }),
+    )
+}
+
+struct App(open_cfo_core::Result<Workspace>);
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        CentralPanel::no_frame()
+            .frame(Frame::NONE.fill(style::NAVY).inner_margin(5))
+            .show(ui, |ui| match &mut self.0 {
+                Ok(workspace) => workspace.ui(ui, frame),
+                Err(error) => {
+                    let message = error.to_string();
+                    style::page().show(ui, |ui| {
+                        ui.heading("Could not open your local library");
+                        ui.label(message);
+                        if ui.button("Retry").clicked() {
+                            self.0 = Workspace::open();
+                        }
+                    });
+                }
+            });
+    }
+}
+
+struct Workspace {
+    store: Store,
+    statements: Vec<Statement>,
+    dashboard: Dashboard,
+    review: Option<Review>,
+    error: Option<String>,
+}
+
+impl Workspace {
+    fn open() -> open_cfo_core::Result<Self> {
+        let store = Store::local()?;
+        let statements = store.all()?;
+        let mut dashboard = Dashboard::default();
+        dashboard.select(&statements);
+        Ok(Self {
+            store,
+            statements,
+            dashboard,
+            review: None,
+            error: None,
+        })
+    }
+
+    fn ui(&mut self, ui: &mut Ui, frame: &eframe::Frame) {
+        if let Some(error) = &self.error {
+            let dismissed = ui
+                .horizontal(|ui| {
+                    let clicked = ui.button("Dismiss").clicked();
+                    ui.colored_label(egui::Color32::WHITE, error);
+                    clicked
+                })
+                .inner;
+            if dismissed {
+                self.error = None;
+            }
+        }
+        let result = if let Some(review) = &mut self.review {
+            match review.show(ui, &self.statements) {
+                Decision::Cancel => {
+                    if review.has_saved() {
+                        self.dashboard.select(&self.statements);
+                    }
+                    self.review = None;
+                    Ok(())
+                }
+                Decision::Save => {
+                    if let Some(index) = review.save(&self.store, &mut self.statements) {
+                        self.dashboard.focus(&self.statements[index]);
+                        self.review = None;
+                    }
+                    Ok(())
+                }
+                Decision::Remove(index) => {
+                    self.store.remove(&self.statements[index].id).map(|()| {
+                        self.statements.remove(index);
+                        self.dashboard.select(&self.statements);
+                        self.review = None;
+                    })
+                }
+                Decision::None => Ok(()),
+            }
+        } else {
+            let action = self.dashboard.show(ui, &self.statements);
+            self.perform(action, frame, ui.ctx())
+        };
+        if let Err(error) = result {
+            self.error = Some(error.to_string());
+        }
+    }
+
+    fn perform(
+        &mut self,
+        action: Action,
+        frame: &eframe::Frame,
+        ctx: &egui::Context,
+    ) -> open_cfo_core::Result<()> {
+        let dialog = || {
+            rfd::FileDialog::new()
+                .set_parent(frame)
+                .add_filter("PDF", &["pdf"])
+        };
+        match action {
+            Action::Import => {
+                if let Some(paths) = dialog().set_title("Import bank statements").pick_files()
+                    && !paths.is_empty()
+                {
+                    self.review = Some(Review::scan(paths, &self.statements, ctx.clone())?);
+                }
+            }
+            Action::Edit(index) => self.review = Some(Review::edit(index, &self.statements[index])),
+            Action::Export(index) => {
+                let statement = &self.statements[index];
+                if let Some(path) = dialog()
+                    .set_title("Save original PDF as…")
+                    .set_file_name(&statement.filename)
+                    .save_file()
+                {
+                    fs::write(path, self.store.document(&statement.id)?)?;
+                }
+            }
+            Action::Categorize(index, row, category) => {
+                let mut revised = self.statements[index].clone();
+                revised.entries[row].category = category;
+                self.store.update(&revised)?;
+                self.statements[index] = revised;
+            }
+            Action::None => {}
+        }
+        Ok(())
+    }
+}

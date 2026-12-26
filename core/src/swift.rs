@@ -1,0 +1,137 @@
+//! Small, synchronous C boundary. JSON mirrors the existing Codable models;
+//! PDF bytes never go through JSON. The Swift actor serializes store access.
+use crate::{
+    Category, Entry, Error, MonthSummary, Result, Statement, Store, digest, parse, parse_cents,
+};
+use serde::{Deserialize, Serialize};
+use std::{panic::AssertUnwindSafe, ptr};
+
+#[derive(Deserialize)]
+#[serde(tag = "op", content = "data", rename_all = "camelCase")]
+enum Request {
+    Parse {
+        text: String,
+        filename: String,
+        id: String,
+    },
+    Suggest(String),
+    ParseCents(String),
+    Digest,
+    Validate(Statement),
+    ValidEntry(Entry),
+    Resembles([Statement; 2]),
+    Summaries(Vec<Statement>),
+    All,
+    Insert(Statement),
+    Update(Statement),
+    Document(String),
+    Remove(String),
+}
+
+fn json(value: impl Serialize) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&value)?)
+}
+
+fn handle(store: Option<&Store>, request: Request, pdf: &[u8]) -> Result<Vec<u8>> {
+    let store = || store.ok_or(Error::Invalid("Open the ledger first."));
+    match request {
+        Request::Parse { text, filename, id } => json(parse(&text, &filename, &id)),
+        Request::Suggest(detail) => json(Category::suggest(&detail)),
+        Request::ParseCents(text) => json(parse_cents(&text)),
+        Request::Digest => json(digest(pdf)),
+        Request::Validate(statement) => json(statement.validation_error()),
+        Request::ValidEntry(entry) => json(entry.valid()),
+        Request::Resembles([a, b]) => json(a.resembles(&b)),
+        Request::Summaries(statements) => json(MonthSummary::grouped(&statements)),
+        Request::All => json(store()?.all()?),
+        Request::Insert(statement) => json(store()?.insert(&statement, pdf)?),
+        Request::Update(statement) => json(store()?.update(&statement)?),
+        Request::Document(id) => store()?.document(&id),
+        Request::Remove(id) => json(store()?.remove(&id)?),
+    }
+}
+
+#[repr(C)]
+pub struct Reply {
+    bytes: *mut u8,
+    len: usize,
+    failed: bool,
+}
+
+fn reply(f: impl FnOnce() -> Result<Vec<u8>>) -> Reply {
+    let (bytes, failed) = match std::panic::catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(data)) => (data, false),
+        Ok(Err(error)) => (error.to_string().into_bytes(), true),
+        Err(_) => (b"Unable to process this ledger request.".to_vec(), true),
+    };
+    let len = bytes.len();
+    Reply {
+        bytes: Box::into_raw(bytes.into_boxed_slice()).cast(),
+        len,
+        failed,
+    }
+}
+
+// The client borrows bytes only for the duration of one call. Swift Data
+// may use a null base address for zero bytes; from_raw_parts may not.
+unsafe fn borrowed<'a>(data: *const u8, len: usize) -> &'a [u8] {
+    if len == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(data, len) }
+    }
+}
+
+/// # Safety
+/// `out` must be writable and `path` must point to `len` bytes (0 for the local ledger).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cfo_open(path: *const u8, len: usize, out: *mut *mut Store) -> Reply {
+    reply(|| {
+        let store = if len == 0 {
+            Store::local()?
+        } else {
+            let path = std::str::from_utf8(unsafe { borrowed(path, len) })
+                .map_err(|_| Error::Invalid("Invalid ledger path."))?;
+            Store::open(path)?
+        };
+        unsafe { *out = Box::into_raw(Box::new(store)) };
+        Ok(Vec::new())
+    })
+}
+
+/// # Safety
+/// Pass a live, exclusively borrowed store (or null) and two readable buffers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cfo_call(
+    store: *const Store,
+    request: *const u8,
+    len: usize,
+    pdf: *const u8,
+    pdf_len: usize,
+) -> Reply {
+    reply(|| {
+        let request = serde_json::from_slice(unsafe { borrowed(request, len) })?;
+        handle(unsafe { store.as_ref() }, request, unsafe {
+            borrowed(pdf, pdf_len)
+        })
+    })
+}
+
+/// # Safety
+/// Call once per returned Reply, with the original pointer and length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cfo_free(reply: Reply) {
+    unsafe {
+        drop(Box::from_raw(ptr::slice_from_raw_parts_mut(
+            reply.bytes,
+            reply.len,
+        )))
+    }
+}
+
+/// # Safety
+/// Call once for a live handle after its last use.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cfo_close(store: *mut Store) {
+    unsafe { drop(Box::from_raw(store)) }
+}

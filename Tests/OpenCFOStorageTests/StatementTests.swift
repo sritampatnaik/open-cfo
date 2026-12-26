@@ -1,5 +1,5 @@
 import XCTest
-import OpenCFOStorage
+@testable import OpenCFOStorage
 #if os(macOS)
 import PDFKit
 #endif
@@ -17,12 +17,12 @@ final class StatementTests: XCTestCase {
         31 Jan Closing balance 1,103.12
         """
 
-    private func parse(_ text: String, id: String = "one") -> ParseResult {
-        StatementParser.parse(text: text, filename: "April's savings.pdf", id: id)
+    private func parse(_ text: String, id: String = "one") throws -> ParseResult {
+        try StatementParser.parse(text: text, filename: "April's savings.pdf", id: id)
     }
 
-    func testCrossYearAndExactMonthlyTotals() {
-        let statement = parse(example).statement
+    func testCrossYearAndExactMonthlyTotals() throws {
+        let statement = try parse(example).statement
         XCTAssertNil(statement.validationError)
         XCTAssertEqual(statement.bank, "DBS")
         XCTAssertEqual(statement.kind, .debit)
@@ -34,15 +34,17 @@ final class StatementTests: XCTestCase {
         XCTAssertEqual(statement.entries.first?.month, "2025-12")
         var other = statement
         other.currency = "USD"
-        let summary = MonthSummary([statement, other], month: "2026-01", currency: "SGD")
+        let grouped = try MonthSummary.grouped([statement, other])
+        let summary = try XCTUnwrap(grouped["2026-01"]?["SGD"])
+        XCTAssertEqual(grouped["2025-12"]?["SGD"]?.sources, [statement.id])
         XCTAssertEqual(summary.inflow, Decimal(110043) / 100)
         XCTAssertEqual(summary.outflow, Decimal(1231) / 100)
         XCTAssertEqual(summary.entries.count, 3)
         XCTAssertEqual(summary.spending, [.transport: Decimal(1231) / 100])
     }
 
-    func testCardSignsPostedDatesAndUncertainty() {
-        let result = parse("""
+    func testCardSignsPostedDatesAndUncertainty() throws {
+        let result = try parse("""
             OCBC Credit Card Statement S$
             Statement Date 30 April 2026
             03 APR 02 APR Amazon 32.15
@@ -60,8 +62,8 @@ final class StatementTests: XCTestCase {
         XCTAssertEqual(result.warnings.count, 3)
     }
 
-    func testPDFKitMergedRows() {
-        let result = parse("""
+    func testPDFKitMergedRows() throws {
+        let result = try parse("""
             DBS Savings Account Statement SGD Period: 01/01/2026 to 31/01/2026
             01/01/2026 Salary +1500.00 03/01/2026 Cafe -25.10
             """)
@@ -70,18 +72,20 @@ final class StatementTests: XCTestCase {
         XCTAssertEqual(result.statement.entries.map(\.category), [.income, .dining])
     }
 
-    func testRegeneratedPDFWithSamePostings() {
-        let saved = parse(example).statement
-        var regenerated = parse(example, id: "two").statement
+    func testRegeneratedPDFWithSamePostings() throws {
+        let saved = try parse(example).statement
+        var regenerated = try parse(example, id: "two").statement
         regenerated.entries.reverse()
         regenerated.entries[0].category = .other
-        XCTAssertTrue(saved.resembles(regenerated))
+        XCTAssertTrue(try saved.resembles(regenerated))
         regenerated.entries[0].cents += 1
-        XCTAssertFalse(saved.resembles(regenerated))
+        XCTAssertFalse(try saved.resembles(regenerated))
     }
 
-    func testAmbiguousStatementsRequireCorrection() {
-        var statement = parse("01/04/26 Unclassified +1.00").statement
+    func testAmbiguousStatementsRequireCorrection() throws {
+        XCTAssertEqual(Entry.parseCents("-25.1"), -2510)
+        XCTAssertNil(Entry.parseCents("25.123"))
+        var statement = try parse("01/04/26 Unclassified +1.00").statement
         XCTAssertEqual(statement.entries.first?.category, .other)
         XCTAssertEqual(statement.kind, .unknown)
         XCTAssertNotNil(statement.validationError)
@@ -91,11 +95,11 @@ final class StatementTests: XCTestCase {
         XCTAssertNil(statement.validationError)
         statement.start = "2026-02-29"
         XCTAssertNotNil(statement.validationError)
-        XCTAssertTrue(parse("No rows").statement.entries.isEmpty)
+        XCTAssertTrue(try parse("No rows").statement.entries.isEmpty)
     }
 
-    func testCardRepaymentAndSalaryTransferAreDistinct() {
-        let card = parse("""
+    func testCardRepaymentAndSalaryTransferAreDistinct() throws {
+        let card = try parse("""
             OCBC Credit Card Statement SGD
             01/04/2026 - 30/04/2026
             02 Apr Payment Received 110.00 CR
@@ -109,15 +113,17 @@ final class StatementTests: XCTestCase {
     func testStoreReopenEditDeleteDuplicateAndPDFIntegrity() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
-        var statement = parse(example).statement
         let pdf = Data([0, 1, 255, 0])
+        var statement = try parse(example, id: RustCore.digest(pdf)).statement
         do {
             let store = try StatementStore(path: file.path)
             try await store.insert(statement, pdf: pdf)
             do {
-                try await store.insert(statement, pdf: Data([5]))
+                try await store.insert(statement, pdf: pdf)
                 XCTFail("Duplicate should not overwrite original")
-            } catch is SQLiteError {}
+            } catch let failure as CoreError {
+                XCTAssertEqual(failure.errorDescription, "This statement is already saved.")
+            }
         }
         let store = try StatementStore(path: file.path)
         statement.entries[0].category = .other

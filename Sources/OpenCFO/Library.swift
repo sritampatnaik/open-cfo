@@ -20,6 +20,7 @@ enum LedgerPage: String, CaseIterable {
 @MainActor @Observable
 final class Library {
     private var store: StatementStore?
+    private(set) var openAIMode = OpenAIMode.off
     private(set) var statements: [Statement] = []
     private var index: MonthSummary.Index = [:]
     private(set) var ready = false
@@ -73,12 +74,24 @@ final class Library {
     func open() async {
         do {
             let local = try StatementStore.local()
+            openAIMode = try await local.openAIMode()
             statements = try await local.all()
             index = try MonthSummary.grouped(statements)
             store = local
             ready = true
             select(months.first)
         } catch { self.error = error.localizedDescription }
+    }
+
+    func configureOpenAI(_ change: OpenAIChange) async throws {
+        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        do {
+            openAIMode = try await store.configureOpenAI(change)
+        } catch {
+            // Removal pauses automatic imports even if Keychain is locked.
+            openAIMode = (try? await store.openAIMode()) ?? .off
+            throw error
+        }
     }
 
     func select(_ newMonth: String?) {

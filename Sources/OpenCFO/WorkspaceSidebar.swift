@@ -58,6 +58,19 @@ struct WorkspaceSidebar: View {
                     }
                 }
             }.scrollIndicators(.never)
+            SettingsLink {
+                HStack(spacing: 8) {
+                    Image(systemName: "gearshape").frame(width: 18)
+                    Text("Settings")
+                    Spacer()
+                    if library.openAIMode == .enabled {
+                        Text("AI on").font(.caption).foregroundStyle(Color.incoming)
+                    }
+                }
+                .padding(.horizontal, 10).frame(height: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(Color.muted).help("Settings (⌘,)")
             HStack {
                 Label("On this Mac", systemImage: "lock").font(.callout).foregroundStyle(.secondary)
                 Spacer()

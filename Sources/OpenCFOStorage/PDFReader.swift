@@ -35,7 +35,7 @@ public actor PDFReader {
         return data
     }
 
-    public func extract(_ url: URL, excluding ids: Set<String>) throws -> ParseResult {
+    public func extract(_ url: URL, excluding ids: Set<String>, automatic: Bool = false) throws -> ParseResult {
         let data = try read(url)
         let id = try RustCore.digest(data)
         guard !ids.contains(id) else { throw PDFReadError.duplicate }
@@ -57,7 +57,9 @@ public actor PDFReader {
             }
             pages.append(text)
         }
-        var parsed = try StatementParser.parse(text: pages.joined(separator: "\n"), filename: url.lastPathComponent, id: id)
+        try Task.checkCancellation()
+        var parsed = try StatementParser.parse(text: pages.joined(separator: "\n"), filename: url.lastPathComponent,
+                                               id: id, automatic: automatic)
         if usedOCR { parsed.warnings.insert("Scan detected. Check OCR results.", at: 0) }
         return parsed
     }

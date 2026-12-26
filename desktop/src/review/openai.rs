@@ -1,7 +1,7 @@
 use super::Draft;
 use crate::style;
 use eframe::egui::{self, CentralPanel, Label, ScrollArea, TextEdit, Ui};
-use open_cfo_core::{Entry, Result, ai};
+use open_cfo_core::{Category, Entry, Result, ai};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
@@ -60,8 +60,16 @@ impl Review {
         CentralPanel::no_frame().frame(style::page()).show(ui, |ui| {
             ui.push_id(("ai", &original.statement.id), |ui| {
                 if let Some(draft) = &mut self.proposal {
-                    ui.heading(format!("OpenAI draft · {} rows vs. {} before",
-                        draft.statement.entries.len(), original.statement.entries.len()));
+                    let rows = &draft.statement.entries;
+                    let other = rows.iter().filter(|e| e.category == Category::Other).count();
+                    ui.horizontal(|ui| {
+                        ui.heading(format!("OpenAI draft · {} rows vs. {} before",
+                            rows.len(), original.statement.entries.len()));
+                        if other > 0 {
+                            ui.colored_label(style::WARNING, format!("Review Other ({other})"))
+                                .on_hover_text("Includes uncertain or unclassified transactions.");
+                        }
+                    });
                     let height = (ui.available_height() - 60.0).max(80.0);
                     ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
                         ui.set_min_height(height);
@@ -89,7 +97,7 @@ impl Review {
                     });
                     return;
                 }
-                ui.label("GPT-6.2 Sol extracts transactions from the text below. GPT-6 Luna receives the descriptions for categorization. The PDF stays on this device. OpenAI API charges apply.");
+                ui.label("GPT-6.2 Sol extracts transactions from the text below. OpenAI Decisions (GPT-6 Luna) categorizes the descriptions. The PDF stays on this device. OpenAI API charges apply.");
                 ui.weak("Masking can miss names and account details. Remove anything private before sending.");
                 let height = (ui.available_height() - 164.0).max(80.0);
                 ScrollArea::vertical().max_height(height).auto_shrink([false, false]).show(ui, |ui| {

@@ -96,13 +96,17 @@ For a second pass, select an unsaved PDF in the import queue and choose
    missing rows before clicking **Import**. A Transfer suggestion is not a
    verified match to another account.
 
-The Rust core calls the OpenAI Responses API directly over HTTPS. GPT‑6.2 Sol
-receives the approved text (potentially including banks, balances, merchants,
-dates and amounts) for extraction. GPT‑6 Luna receives only descriptions taken
-from that text for classification. The app never uploads the PDF, filename,
-local identifiers or other statements. Both requests set `store: false`;
+The Rust core sends the approved text (potentially including banks, balances,
+merchants, dates and amounts) directly to the OpenAI Responses API over HTTPS
+for extraction with GPT‑6.2 Sol (`store: false`). The [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)
+then receives only verified description snippets in batches of up to 100.
+GPT‑6 Luna selects from the app's categories. **Review Other** includes
+refusals and choices below 0.75 confidence, a review heuristic, not an
+accuracy guarantee. Confirm that transfers really are internal before saving.
+The app never attaches the PDF, filename, local IDs or other statements.
+Decisions uses no prompt cache breakpoints and has no `store` parameter.
 [OpenAI's API data retention policies](https://developers.openai.com/api/docs/guides/your-data)
-still apply. If either request fails, the original draft remains available.
+still apply. If a request fails, the original draft remains available.
 
 ## Storage and tests
 

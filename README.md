@@ -2,8 +2,7 @@
 
 A local statement library for macOS, Windows and Linux. Import multiple bank and credit card PDFs,
 review the suggested transactions, then explore monthly cash flow, spending
-categories and the original statements in a workspace inspired by
-[OpenBoard](https://github.com/igorsyrbu/openboard).
+categories and the original statements in a desktop dashboard.
 
 The [landing page](https://sritampatnaik.github.io/open-cfo/#download) offers
 preview archives when published through the Pages workflow: Apple silicon
@@ -55,8 +54,9 @@ on-device OCR. There is no sync service.
    source even for cross-month statements. Each currency has separate totals.
    Transfers are visible but excluded from cash flow and category spending.
    Positive refunds count as inflows; spending shows gross outflows.
-4. Use **Overview** to scan inflow, outflow and net cash flow. Click a
-   category or use Ctrl+K (⌘K on Mac) to search the month's **Transactions**,
+4. Use **Overview** to scan inflow, outflow, net cash flow and recent activity.
+   On native Mac, select a bar to compare up to six imported months at a time.
+   Click a spending category or use Ctrl+K (⌘K on Mac) to search the month's **Transactions**,
    including transfers. Change a category in the transaction list or Mac inspector.
 5. Open **Statements** to edit or remove a statement. The portable app can
    export the saved PDF with **Save PDF as…**. Removing a statement does not
@@ -105,9 +105,10 @@ tests the Swift bridge, PDFKit and detecting changes between review and import.
 ## Landing page
 
 Run `python3 -m http.server 8000 --directory site` and visit <http://localhost:8000>.
-The video and stills show the Mac app with a synthetic ledger. The site adapts
-[OpenBoard's MIT-licensed design](site/OpenBoard-LICENSE.txt) and serves the
-fonts locally (OFL notices in [site/fonts](site/fonts)).
+The video and stills show the Mac app with a synthetic ledger. The site serves
+Newsreader and Inter locally (OFL notices in [site/fonts](site/fonts)).
+The [platform icons](site/icons.svg) are adapted from
+[OpenBoard](https://github.com/igorsyrbu/openboard) under its [MIT license](site/OpenBoard-LICENSE.txt).
 
 Download archives are generated, not committed. For a full local preview, copy
 the three archives from the `download-*` workflow artifacts into `site/downloads/`

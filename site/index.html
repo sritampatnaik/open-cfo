@@ -3,56 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#fbfaf6">
+  <meta name="theme-color" content="#181822">
   <title>Open CFO — Personal finance, kept personal.</title>
   <meta name="description" content="Turn bank and card statement PDFs into a monthly picture of your cash flow and spending. Free, open-source desktop software for Mac, Windows and Linux.">
   <link rel="icon" href="mark.svg">
-  <link rel="preload" href="fonts/newsreader-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/newsreader-italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css">
+  <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css?v=2">
   <script src="main.js" defer></script>
 </head>
 <body id="top">
   <header class="wrap">
-    <a class="brand" href="#top"><img src="mark.svg" width="34" height="34" alt="">Open CFO</a>
+    <a class="brand" href="#top"><img src="mark.svg" width="42" height="42" alt="">Open CFO</a>
     <nav aria-label="Main">
-      <a href="#tour">Product</a>
+      <a href="#tour">Overview</a>
       <a href="#privacy">Privacy</a>
       <a href="#faq">FAQ</a>
-      <a href="https://github.com/sritampatnaik/open-cfo">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
-    <a class="outline" href="#download">Download
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-        <path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/>
-      </svg>
-    </a>
+    <div class="utilities">
+      <a href="https://github.com/sritampatnaik/open-cfo">GitHub <span aria-hidden="true">↗</span></a>
+      <a class="button" href="#download">Download</a>
+    </div>
   </header>
   <main>
     <section class="hero">
       <div class="wrap">
-        <h1>Personal finance,<br><em>kept personal.</em></h1>
-        <p>Turn bank and card statements into a clear view of your monthly spending. Everything stays on your computer.</p>
+        <h1>Personal finance,<br>kept personal.</h1>
+        <p>See your cash flow and spending across bank and card statements. Your data stays on your computer.</p>
         <div class="actions">
           <a class="button" id="hero-download" href="#download">Download Open CFO</a>
-          <a href="workspace.mp4" id="demo">
+          <a href="workspace.mp4?v=2" id="demo">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
               <path d="M10 8v8l6-4z" fill="currentColor"/>
             </svg>Watch demo
           </a>
         </div>
-        <small>Free and open source · <a href="#download">All platforms</a></small>
+        <small>Free and open source <span aria-hidden="true">·</span> <a href="#download">Mac, Windows &amp; Linux</a></small>
       </div>
     </section>
     <dialog aria-label="Open CFO on Mac">
       <form method="dialog"><button aria-label="Close demo">×</button></form>
-      <video preload="none" src="workspace.mp4" controls muted playsinline aria-label="Filter spending by Dining, then inspect a transaction and its source statement."></video>
+      <video preload="none" src="workspace.mp4?v=2" controls muted playsinline aria-label="Compare monthly cash flow, filter spending by Dining, then inspect a transaction and its source statement."></video>
     </dialog>
     <section id="tour" aria-label="Inside Open CFO" class="wrap">
       <div class="screens">
-        <img src="overview.jpg" width="1120" height="700" alt="June cash flow, spending by category and recent transactions in Open CFO for Mac">
-        <img src="transaction.jpg" width="1120" height="700" hidden alt="A filtered transaction list and the selected purchase’s details">
-        <img src="statement.jpg" width="1120" height="700" hidden alt="The monthly statement library with original PDF details">
+        <img src="overview.jpg?v=2" width="1120" height="700" alt="June cash flow, spending by category and recent transactions in Open CFO for Mac">
+        <img src="transaction.jpg?v=2" width="1120" height="700" hidden alt="A filtered transaction list and the selected purchase’s details">
+        <img src="statement.jpg?v=2" width="1120" height="700" hidden alt="The monthly statement library with original PDF details">
       </div>
       <div class="switch" role="group" aria-label="Mac app screenshots" hidden>
         <button aria-pressed="true">Overview</button>
@@ -61,44 +58,46 @@
       </div>
       <p aria-live="polite">Compare income and expenses, then see where your money went.</p>
     </section>
-    <section class="privacy" id="privacy">
-      <div class="wrap split">
-        <h2>Your statements<br><em>stay with you.</em></h2>
-        <div>
-          <p>Drop in a stack of PDFs and review the transactions Open CFO finds. The app suggests categories from merchant names and descriptions, right on your device.</p>
-          <p>Your PDFs and ledger live in a local database. There’s no account to create, no bank connection, and no data sent to an AI service.</p>
-          <a href="https://github.com/sritampatnaik/open-cfo#storage-and-tests">See how storage works <span aria-hidden="true">↗</span></a>
+    <div class="information">
+      <section class="privacy" id="privacy">
+        <div class="wrap split">
+          <h2>Your statements<br>stay with you.</h2>
+          <div>
+            <p>Drop in a stack of PDFs and review the transactions Open CFO finds. The app suggests categories from merchant names and descriptions, right on your device.</p>
+            <p>Your PDFs and ledger live in a local database. There’s no account to create, no bank connection, and no data sent to an AI service.</p>
+            <a href="https://github.com/sritampatnaik/open-cfo#storage-and-tests">See how storage works <span aria-hidden="true">↗</span></a>
+          </div>
         </div>
-      </div>
-    </section>
-    <section class="wrap split" id="faq">
-      <h2>Questions<br><em>&amp; answers.</em></h2>
-      <div>
-        <details>
-          <summary>Which statements can I import?</summary>
-          <p>Start with unlocked bank or credit card PDFs with selectable text. You can choose several at once. The native Mac app can also read scanned pages using on-device text recognition.</p>
-        </details>
-        <details>
-          <summary>What if a transaction looks wrong?</summary>
-          <p>Bank layouts vary. Check dates, signs, amounts and missing rows against the original PDF before saving. You can correct categories later or edit the statement to make other changes.</p>
-        </details>
-        <details>
-          <summary>How are monthly totals calculated?</summary>
-          <p>Transactions count toward the month they happened, even when a statement spans two months. Each currency has its own totals. Transfers are excluded from spending and cash flow. Refunds count as inflows.</p>
-        </details>
-        <details>
-          <summary>Can I sync between computers?</summary>
-          <p>Open CFO works offline and doesn’t sync. The database isn’t separately encrypted, so use disk encryption and check where your computer sends backups.</p>
-        </details>
-        <details>
-          <summary>Is Open CFO free?</summary>
-          <p>Yes. There are no subscriptions or API keys. You can also <a href="https://github.com/sritampatnaik/open-cfo#run-from-source">build it from source</a> under the MIT license.</p>
-        </details>
-      </div>
-    </section>
+      </section>
+      <section class="wrap split" id="faq">
+        <h2>Frequently asked<br>questions</h2>
+        <div>
+          <details>
+            <summary>Which statements can I import?</summary>
+            <p>Start with unlocked bank or credit card PDFs with selectable text. You can choose several at once. The native Mac app can also read scanned pages using on-device text recognition.</p>
+          </details>
+          <details>
+            <summary>What if a transaction looks wrong?</summary>
+            <p>Bank layouts vary. Check dates, signs, amounts and missing rows against the original PDF before saving. You can correct categories later or edit the statement to make other changes.</p>
+          </details>
+          <details>
+            <summary>How are monthly totals calculated?</summary>
+            <p>Transactions count toward the month they happened, even when a statement spans two months. Each currency has its own totals. Transfers are excluded from spending and cash flow. Refunds count as inflows.</p>
+          </details>
+          <details>
+            <summary>Can I sync between computers?</summary>
+            <p>Open CFO works offline and doesn’t sync. The database isn’t separately encrypted, so use disk encryption and check where your computer sends backups.</p>
+          </details>
+          <details>
+            <summary>Is Open CFO free?</summary>
+            <p>Yes. There are no subscriptions or API keys. You can also <a href="https://github.com/sritampatnaik/open-cfo#run-from-source">build it from source</a> under the MIT license.</p>
+          </details>
+        </div>
+      </section>
+    </div>
     <section id="download">
       <div class="wrap">
-        <h2>Download <em>Open&nbsp;CFO.</em></h2>
+        <h2>Download Open&nbsp;CFO</h2>
         <div class="platforms">
           <div>
             <a class="button" id="mac" href="downloads/OpenCFO-mac-arm64.zip" download>
@@ -125,7 +124,7 @@
     </section>
   </main>
   <footer class="wrap">
-    <a class="brand" href="#top"><img src="mark.svg" width="28" height="28" alt="">Open CFO</a>
+    <a class="brand" href="#top"><img src="mark.svg" width="42" height="42" alt="">Open CFO</a>
     <nav aria-label="Footer">
       <a href="#privacy">Privacy</a>
       <a href="#faq">FAQ</a>

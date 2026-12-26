@@ -40,7 +40,7 @@ struct WorkspaceView: View {
                 }
                 VStack(spacing: 0) {
                     header(count: library.page == .statements ? library.sources.count : rows.count)
-                    Divider()
+                    Color.rule.frame(height: 1)
                     content(summary: summary, rows: rows)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }.framedPage()
@@ -56,7 +56,7 @@ struct WorkspaceView: View {
         }
         .background(Color.sidebar)
         .foregroundStyle(Color.ink)
-        .tint(Color.forest)
+        .tint(Color.action)
         .ignoresSafeArea()
         .background {
             Group {
@@ -110,12 +110,12 @@ struct WorkspaceView: View {
             VStack(alignment: .leading, spacing: 3) {
                 if let month = library.month {
                     HStack(spacing: 6) {
-                        Text(library.page.rawValue.uppercased()).tracking(1.2).font(.system(size: 10, weight: .semibold))
-                        CountBadge(count: count, tint: .forest)
+                        Text(library.page.rawValue).font(.system(size: 12)).foregroundStyle(Color.muted)
+                        CountBadge(count: count, tint: .muted)
                     }
-                    Text(monthLabel(month)).font(.system(size: 27, design: .serif))
+                    Text(monthLabel(month)).font(.system(size: 27)).tracking(-0.65)
                 } else {
-                    Text("Welcome").font(.system(size: 27, design: .serif))
+                    Text("Welcome").font(.system(size: 27))
                 }
             }.lineLimit(1).minimumScaleFactor(0.65)
             Spacer(minLength: 0)
@@ -138,7 +138,7 @@ struct WorkspaceView: View {
                     .keyboardShortcut("i", modifiers: [.command, .option])
             }
         }
-        .padding(.horizontal, 24).frame(height: 84).background(WindowDragRegion())
+        .padding(.horizontal, 28).frame(height: 84).background(WindowDragRegion())
     }
 
     @ViewBuilder private func content(summary: MonthSummary, rows: [Entry]) -> some View {
@@ -147,7 +147,7 @@ struct WorkspaceView: View {
         } else if library.statements.isEmpty {
             VStack(spacing: 16) {
                 LedgerMark().frame(width: 52, height: 52)
-                Text("Your first month").font(.system(size: 32, design: .serif))
+                Text("Your first month").font(.system(size: 32))
                 Text("Drop bank or credit card PDFs here, then check the transactions before saving them on this Mac.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 312)
                 Button("Choose PDFs…") { choosing = true }.buttonStyle(CapsuleAction(prominent: true))

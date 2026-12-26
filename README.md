@@ -55,7 +55,9 @@ on-device OCR. There is no sync service.
    Transfers are visible but excluded from cash flow and category spending.
    Positive refunds count as inflows; spending shows gross outflows.
 4. Use **Overview** to scan inflow, outflow, net cash flow and recent activity.
-   On native Mac, select a bar to compare up to six imported months at a time.
+   Select a month on the chart to compare up to six imported months in one
+   currency. Switch between the net trend and paired inflow/outflow bars.
+   With only one month available, the chart shows bars.
    Click a spending category or use Ctrl+K (⌘K on Mac) to search the month's **Transactions**,
    including transfers. Change a category in the transaction list or Mac inspector.
 5. Open **Statements** to edit or remove a statement. The portable app can
@@ -106,7 +108,7 @@ tests the Swift bridge, PDFKit and detecting changes between review and import.
 
 Run `python3 -m http.server 8000 --directory site` and visit <http://localhost:8000>.
 The video and stills show the Mac app with a synthetic ledger. The site serves
-Newsreader and Inter locally (OFL notices in [site/fonts](site/fonts)).
+Inter locally (OFL notice in [site/fonts](site/fonts)).
 The [platform icons](site/icons.svg) are adapted from
 [OpenBoard](https://github.com/igorsyrbu/openboard) under its [MIT license](site/OpenBoard-LICENSE.txt).
 

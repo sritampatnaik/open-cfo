@@ -188,16 +188,16 @@ impl Review {
                     for (i, item) in self.items.iter_mut().enumerate() {
                         let (status, color) = match &item.status {
                             Status::Waiting => ("Waiting…", style::MUTED),
-                            Status::Failed(_) => ("Skipped", style::RUST),
-                            Status::Saved => ("Imported", style::FOREST),
+                            Status::Failed(_) => ("Skipped", style::WARNING),
+                            Status::Saved => ("Imported", style::ACCENT),
                             Status::Ready(d) if d.error.is_some() => ("Save failed", ERROR),
                             Status::Ready(d) if d.duplicate.is_some() => {
-                                ("Possible duplicate", style::RUST)
+                                ("Possible duplicate", style::WARNING)
                             }
                             Status::Ready(d) if d.statement.validation_error().is_some() => {
-                                ("Needs details", style::RUST)
+                                ("Needs details", style::WARNING)
                             }
-                            Status::Ready(d) if d.included => ("Ready", style::FOREST),
+                            Status::Ready(d) if d.included => ("Ready", style::ACCENT),
                             Status::Ready(_) => ("Excluded", style::MUTED),
                         };
                         let selected = self.selected == i;

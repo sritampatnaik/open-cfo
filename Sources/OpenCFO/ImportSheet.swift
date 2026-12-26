@@ -42,7 +42,7 @@ struct ImportSheet: View {
         VStack(spacing: 0) {
             HStack {
                 LedgerMark().frame(width: 23, height: 23)
-                Text("Review statements").font(.system(size: 22, design: .serif))
+                Text("Review statements").font(.system(size: 22))
                 Spacer()
                 if processed < drafts.count {
                     ProgressView(value: Double(processed), total: Double(drafts.count)).frame(width: 110)
@@ -93,7 +93,7 @@ struct ImportSheet: View {
                               pending.contains { $0.statement?.validationError != nil })
             }.padding().disabled(saving)
         }
-        .background(Color.paper).tint(Color.forest)
+        .background(Color.paper).tint(Color.action)
         .frame(minWidth: 832, idealWidth: 940, minHeight: 520, idealHeight: 610)
         .interactiveDismissDisabled()
         .task { await scan() }

@@ -1,52 +1,25 @@
 use eframe::egui::{
-    self, Align, Button, Color32, ComboBox, FontFamily, FontId, Frame, Margin, RichText, Sense,
-    Shape, Stroke, TextStyle, Ui, Vec2, vec2,
+    self, Align, Button, Color32, ComboBox, FontId, Frame, Margin, RichText, Sense, Shape, Stroke,
+    TextStyle, Ui, Vec2, vec2,
 };
 use open_cfo_core::Category;
 
-pub const PAPER: Color32 = Color32::from_rgb(251, 250, 247);
-const SAGE: Color32 = Color32::from_rgb(239, 241, 235);
-pub const INK: Color32 = Color32::from_rgb(25, 47, 40);
-pub const FOREST: Color32 = Color32::from_rgb(21, 86, 68);
-pub const MUTED: Color32 = Color32::from_rgb(89, 105, 96);
-pub const MINT: Color32 = Color32::from_rgb(217, 230, 219);
-pub const LINE: Color32 = Color32::from_rgb(223, 228, 221);
-pub const RUST: Color32 = Color32::from_rgb(158, 79, 45);
-pub const ERROR: Color32 = Color32::from_rgb(170, 45, 35);
-
-// Prefer a local book face for titles. Keep egui's glyph fallbacks and work
-// unchanged on minimal Linux installations without these fonts.
-fn heading_family(ctx: &egui::Context) -> FontFamily {
-    let paths = [
-        #[cfg(target_os = "windows")]
-        r"C:\Windows\Fonts\georgia.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-        "/usr/share/fonts/dejavu-serif-fonts/DejaVuSerif.ttf",
-        "/System/Library/Fonts/Supplemental/Georgia.ttf",
-    ];
-    let Some(bytes) = paths.iter().find_map(|path| std::fs::read(path).ok()) else {
-        return FontFamily::Proportional;
-    };
-    let mut fonts = egui::FontDefinitions::default();
-    let family = FontFamily::Name("Editorial".into());
-    let mut faces = fonts.families[&FontFamily::Proportional].clone();
-    fonts
-        .font_data
-        .insert("Book".into(), egui::FontData::from_owned(bytes).into());
-    faces.insert(0, "Book".into());
-    fonts.families.insert(family.clone(), faces);
-    ctx.set_fonts(fonts);
-    family
-}
+pub const PAPER: Color32 = Color32::WHITE;
+const SIDEBAR: Color32 = Color32::from_rgb(251, 252, 253);
+pub const INK: Color32 = Color32::from_rgb(30, 30, 42);
+pub const ACCENT: Color32 = Color32::from_rgb(79, 97, 227);
+pub const MUTED: Color32 = Color32::from_rgb(96, 97, 111);
+const SELECTION: Color32 = Color32::from_rgb(238, 239, 244);
+const LINE: Color32 = Color32::from_rgb(233, 234, 240);
+pub const WARNING: Color32 = Color32::from_rgb(153, 88, 22);
+pub const ERROR: Color32 = Color32::from_rgb(181, 54, 83);
 
 pub fn configure(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Light);
-    let heading = heading_family(ctx);
     ctx.global_style_mut(|style| {
         style
             .text_styles
-            .insert(TextStyle::Heading, FontId::new(23.0, heading.clone()));
+            .insert(TextStyle::Heading, FontId::proportional(18.0));
         for text in [TextStyle::Body, TextStyle::Button] {
             style.text_styles.insert(text, FontId::proportional(14.0));
         }
@@ -59,20 +32,20 @@ pub fn configure(ctx: &egui::Context) {
         v.panel_fill = PAPER;
         v.window_fill = PAPER;
         v.extreme_bg_color = Color32::WHITE;
-        v.selection.bg_fill = MINT;
-        v.selection.stroke = Stroke::new(1.5, FOREST);
-        v.hyperlink_color = FOREST;
+        v.selection.bg_fill = SELECTION;
+        v.selection.stroke = Stroke::new(1.5, ACCENT);
+        v.hyperlink_color = ACCENT;
         let w = &mut v.widgets;
         w.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
         for (widget, fill, border) in [
             (
                 &mut w.inactive,
                 Color32::WHITE,
-                Color32::from_rgb(205, 213, 204),
+                Color32::from_rgb(214, 215, 225),
             ),
-            (&mut w.hovered, SAGE, MUTED),
-            (&mut w.active, MINT, FOREST),
-            (&mut w.open, MINT, FOREST),
+            (&mut w.hovered, SIDEBAR, MUTED),
+            (&mut w.active, SELECTION, ACCENT),
+            (&mut w.open, SELECTION, ACCENT),
         ] {
             widget.bg_fill = fill;
             widget.weak_bg_fill = fill;
@@ -95,32 +68,29 @@ pub fn card() -> Frame {
         .fill(Color32::WHITE)
         .stroke(Stroke::new(1.0, LINE))
         .inner_margin(18)
-        .corner_radius(15)
+        .corner_radius(12)
 }
 
-pub fn sun(ui: &mut Ui, size: f32) {
+pub fn mark(ui: &mut Ui, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    for i in 0..12 {
-        let dir = Vec2::angled(i as f32 * std::f32::consts::TAU / 12.0);
-        let ray = |r: f32, w: f32| rect.center() + size * (dir * r + dir.rot90() * w);
-        ui.painter().add(Shape::convex_polygon(
-            vec![
-                ray(0.23, -0.041),
-                ray(0.49, -0.078),
-                ray(0.49, 0.078),
-                ray(0.23, 0.041),
-            ],
-            FOREST,
-            Stroke::NONE,
-        ));
+    let axis = Vec2::angled(40_f32.to_radians());
+    for width in [0.92, 0.63, 0.29] {
+        let orbit = (0..48)
+            .map(|i| {
+                let (sin, cos) = (i as f32 * std::f32::consts::TAU / 48.0).sin_cos();
+                rect.center() + size * 0.5 * (axis * width * cos + axis.rot90() * 0.92 * sin)
+            })
+            .collect();
+        ui.painter()
+            .add(Shape::closed_line(orbit, Stroke::new(size * 0.0525, INK)));
     }
 }
 
 pub fn caption(ui: &mut Ui, text: &str) {
     ui.label(
-        RichText::new(text.to_uppercase())
-            .size(11.0)
-            .extra_letter_spacing(1.3)
+        RichText::new(text)
+            .size(12.0)
+            .extra_letter_spacing(0.2)
             .color(MUTED),
     );
 }
@@ -129,19 +99,19 @@ pub fn sidebar(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
     egui::Panel::left("sidebar")
         .exact_size(212.0)
         .resizable(false)
-        .show_separator_line(false)
+        .show_separator_line(true)
         .frame(
             Frame::NONE
-                .fill(SAGE)
+                .fill(SIDEBAR)
                 .inner_margin(Margin::symmetric(15, 20)),
         )
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                sun(ui, 32.0);
+                mark(ui, 25.0);
                 ui.label(
                     RichText::new("Open CFO")
-                        .size(21.0)
-                        .extra_letter_spacing(-0.5)
+                        .size(18.0)
+                        .extra_letter_spacing(-0.3)
                         .strong(),
                 );
             });
@@ -176,20 +146,20 @@ pub fn category_nav(ui: &mut Ui, category: Category, active: bool) -> bool {
 
 pub fn count(ui: &mut Ui, count: usize) {
     Frame::NONE
-        .fill(MINT)
+        .fill(SELECTION)
         .corner_radius(9)
         .inner_margin(egui::Margin::symmetric(6, 1))
         .show(ui, |ui| {
-            ui.label(RichText::new(count.to_string()).color(FOREST).strong());
+            ui.label(RichText::new(count.to_string()).color(MUTED));
         });
 }
 
 pub fn primary(title: &str) -> Button<'_> {
     Button::new(RichText::new(title).color(Color32::WHITE).strong())
-        .fill(FOREST)
+        .fill(ACCENT)
         .stroke(Stroke::NONE)
         .min_size(vec2(115.0, 36.0))
-        .corner_radius(9)
+        .corner_radius(18)
 }
 
 pub fn right(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
@@ -198,19 +168,17 @@ pub fn right(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
 
 pub fn color(category: Category) -> Color32 {
     match category {
-        Category::Shopping => Color32::from_rgb(169, 155, 207),
-        Category::Income => FOREST,
-        Category::Dining => Color32::from_rgb(222, 133, 93),
-        Category::Groceries => Color32::from_rgb(128, 182, 157),
-        Category::Transport => Color32::from_rgb(114, 154, 194),
-        Category::Travel => Color32::from_rgb(88, 106, 162),
-        Category::Housing => Color32::from_rgb(36, 107, 92),
-        Category::Bills => Color32::from_rgb(216, 167, 77),
-        Category::Subscriptions => Color32::from_rgb(131, 92, 143),
-        Category::Health => Color32::from_rgb(207, 128, 149),
-        Category::Entertainment => Color32::from_rgb(176, 186, 96),
-        Category::Transfer => Color32::from_rgb(66, 142, 158),
-        Category::Other => Color32::from_rgb(133, 147, 142),
+        Category::Housing => Color32::from_rgb(82, 102, 235),
+        Category::Groceries => Color32::from_rgb(164, 177, 250),
+        Category::Shopping => Color32::from_rgb(66, 72, 112),
+        Category::Dining => Color32::from_rgb(132, 128, 207),
+        Category::Bills => Color32::from_rgb(190, 212, 243),
+        Category::Transport => Color32::from_rgb(100, 132, 184),
+        Category::Entertainment => Color32::from_rgb(195, 186, 245),
+        Category::Subscriptions => Color32::from_rgb(104, 109, 136),
+        Category::Health => Color32::from_rgb(144, 140, 165),
+        Category::Travel => Color32::from_rgb(115, 137, 252),
+        Category::Income | Category::Transfer | Category::Other => MUTED,
     }
 }
 

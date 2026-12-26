@@ -9,13 +9,16 @@ extension Color {
         })
     }
 
-    static let paper = ledger(0xFBFAF7, 0x17221F)
-    static let surface = ledger(0xFFFFFF, 0x202E29)
-    static let sidebar = ledger(0xEFF1EB, 0x111B18)
-    static let ink = ledger(0x192F28, 0xEFF4EC)
-    static let forest = ledger(0x155644, 0x87D8BB)
-    static let highlight = ledger(0xD9E6DB, 0x2C493D)
-    static let rule = ledger(0xDFE4DD, 0x394742)
+    static let paper = ledger(0xFFFFFF, 0x181822)
+    static let surface = ledger(0xFFFFFF, 0x20202D)
+    static let sidebar = ledger(0xFBFCFD, 0x15151F)
+    static let ink = ledger(0x1E1E2A, 0xEDEDF3)
+    static let muted = ledger(0x60616F, 0xB3B4C2)
+    static let action = ledger(0x4F61E3, 0xA4AEFF)
+    static let highlight = ledger(0xEEEFF4, 0x323343)
+    static let rule = ledger(0xE9EAF0, 0x363745)
+    static let incoming = ledger(0x038564, 0x65D6AE)
+    static let outgoing = ledger(0xC84C67, 0xFF90A3)
 }
 
 struct LedgerMark: View {
@@ -23,10 +26,10 @@ struct LedgerMark: View {
         Canvas { context, size in
             context.translateBy(x: size.width / 2, y: size.height / 2)
             let r = min(size.width, size.height) / 2
-            for _ in 0..<12 {
-                let ray = CGRect(x: -r * 0.115, y: -r, width: r * 0.23, height: r * 0.57)
-                context.fill(Path(roundedRect: ray, cornerRadius: r * 0.034), with: .color(.forest))
-                context.rotate(by: .degrees(30))
+            context.rotate(by: .degrees(40))
+            for width in [0.92, 0.63, 0.29] {
+                let orbit = CGRect(x: -r * width, y: -r * 0.92, width: 2 * r * width, height: 1.84 * r)
+                context.stroke(Path(ellipseIn: orbit), with: .color(.ink), lineWidth: r * 0.105)
             }
         }.accessibilityHidden(true)
     }
@@ -38,7 +41,7 @@ extension View {
     }
 
     func paperCard() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return background(shape.fill(Color.surface)).overlay(shape.strokeBorder(Color.rule))
     }
 
@@ -55,9 +58,8 @@ struct CapsuleAction: ButtonStyle {
             .lineLimit(1)
             .padding(.horizontal, iconOnly ? 0 : 13)
             .frame(width: iconOnly ? 32 : nil, height: 32)
-            .foregroundStyle(prominent ? Color.paper : .forest)
-            .background(prominent ? Color.forest : .surface, in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(prominent ? .clear : Color.rule))
+            .foregroundStyle(prominent ? Color.paper : .ink)
+            .background(prominent ? Color.action : .highlight, in: Capsule())
             .contentShape(Rectangle()).opacity(!enabled ? 0.45 : configuration.isPressed ? 0.70 : 1)
     }
 }
@@ -94,19 +96,17 @@ extension Category {
 
     var tint: Color {
         switch self {
-        case .dining: .ledger(0xDE855D, 0xEB9973)
-        case .groceries: .ledger(0x80B69D, 0x8BC7AF)
-        case .shopping: .ledger(0xA99BCF, 0xBAAAE0)
-        case .transport: .ledger(0x729AC2, 0x90B4D7)
-        case .travel: .ledger(0x586AA2, 0x8697CF)
-        case .housing: .ledger(0x246B5C, 0x52A28E)
-        case .bills: .ledger(0xD8A74D, 0xE6B460)
-        case .subscriptions: .ledger(0x835C8F, 0xB990C6)
-        case .health: .ledger(0xCF8095, 0xE393A6)
-        case .entertainment: .ledger(0xB0BA60, 0xBDC971)
-        case .income: .forest
-        case .transfer: .ledger(0x428E9E, 0x6FB7C7)
-        case .other: .ledger(0x85938E, 0xA4B3AE)
+        case .housing: .ledger(0x5266EB, 0x8492FF)
+        case .groceries: .ledger(0xA4B1FA, 0xB5BFF8)
+        case .shopping: .ledger(0x424870, 0xC1B6FF)
+        case .dining: .ledger(0x8480CF, 0x9187DE)
+        case .bills: .ledger(0xBED4F3, 0xBDD6FA)
+        case .transport: .ledger(0x6484B8, 0x698EC6)
+        case .entertainment: .ledger(0xC3BAF5, 0xC3BAF5)
+        case .subscriptions: .ledger(0x686D88, 0x797D99)
+        case .health: .ledger(0x908CA5, 0xA29DC1)
+        case .travel: .ledger(0x7389FC, 0x8598FF)
+        case .income, .transfer, .other: .muted
         }
     }
 }

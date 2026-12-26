@@ -1,5 +1,5 @@
 use crate::overview;
-use crate::style::{self, FOREST, money, month_label};
+use crate::style::{self, money, month_label};
 use eframe::egui::{
     self, CentralPanel, ComboBox, Label, RichText, ScrollArea, TextEdit, Ui, containers::Sides,
 };
@@ -155,7 +155,7 @@ impl Dashboard {
                 if statements.is_empty() {
                     ui.add_space(ui.available_height() * 0.22);
                     ui.vertical_centered(|ui| {
-                        style::sun(ui, 56.0);
+                        style::mark(ui, 56.0);
                         ui.add_space(10.0);
                         ui.label(
                             RichText::new("Import your first statement")
@@ -172,7 +172,11 @@ impl Dashboard {
                     return;
                 }
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(month_label(&self.month)).heading().size(35.0));
+                    ui.label(
+                        RichText::new(month_label(&self.month))
+                            .size(28.0)
+                            .extra_letter_spacing(-0.6),
+                    );
                     style::right(ui, |ui| {
                         if ui.add(style::primary("+  Import PDFs")).clicked() {
                             action = Action::Import;
@@ -324,13 +328,7 @@ impl Row<'_> {
                     let amount = money(entry.cents.into(), currency);
                     ui.add_sized(
                         [186.0, 30.0],
-                        Label::new(RichText::new(amount).color(if entry.cents > 0 {
-                            FOREST
-                        } else {
-                            style::INK
-                        }))
-                        .truncate()
-                        .halign(egui::Align::Max),
+                        Label::new(amount).truncate().halign(egui::Align::Max),
                     );
                     style::category_picker(ui, &mut category);
                 },

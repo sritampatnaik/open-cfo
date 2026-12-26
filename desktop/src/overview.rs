@@ -1,8 +1,8 @@
 use crate::dashboard::Row;
-use crate::style::{self, FOREST, INK, MUTED, RUST, money};
+use crate::style::{self, ACCENT, INK, MUTED, money};
 use eframe::egui::{
-    Align2, Button, CursorIcon, FontId, Label, RichText, ScrollArea, Sense, Shape, Stroke,
-    TextStyle, Ui, Vec2, containers::Sides, vec2,
+    Align2, Button, CursorIcon, FontId, Label, RichText, ScrollArea, Sense, Shape, Stroke, Ui,
+    Vec2, containers::Sides, vec2,
 };
 use open_cfo_core::{Category, MonthSummary};
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -47,34 +47,24 @@ pub fn show(ui: &mut Ui, summary: &MonthSummary, rows: &[Row<'_>], currency: &st
 
 fn cash_flow(ui: &mut Ui, summary: &MonthSummary, currency: &str) {
     let net = summary.inflow - summary.outflow;
-    let display = FontId::new(36.0, TextStyle::Heading.resolve(ui.style()).family);
     ui.columns(3, |columns| {
-        for (column, (title, value, mut font, color)) in columns.iter_mut().zip([
-            ("Net cash flow", net, display, INK),
-            (
-                "↙  Inflow",
-                summary.inflow,
-                FontId::proportional(26.0),
-                FOREST,
-            ),
-            (
-                "↗  Outflow",
-                summary.outflow,
-                FontId::proportional(26.0),
-                RUST,
-            ),
+        for (column, (title, value)) in columns.iter_mut().zip([
+            ("Net cash flow", net),
+            ("↙  Inflow", summary.inflow),
+            ("↗  Outflow", summary.outflow),
         ]) {
-            column.label(RichText::new(title).color(color));
+            let mut font = FontId::proportional(28.0);
+            column.label(RichText::new(title).color(MUTED));
             let text = money(value, currency);
             let measured = column
                 .painter()
-                .layout_no_wrap(text.clone(), font.clone(), color)
+                .layout_no_wrap(text.clone(), font.clone(), INK)
                 .size()
                 .x;
             font.size =
                 (font.size * (column.available_width() - 4.0) / measured).clamp(13.0, font.size);
             column
-                .add(Label::new(RichText::new(&text).font(font).color(color)).truncate())
+                .add(Label::new(RichText::new(&text).font(font).color(INK)).truncate())
                 .on_hover_text(text);
         }
     });
@@ -162,7 +152,7 @@ fn donut(ui: &mut Ui, slices: &[Slice], currency: &str, link: &mut Link) {
     let hover = response
         .hover_pos()
         .map(|p| p - center)
-        .filter(|v| (58.0..=84.0).contains(&v.length()))
+        .filter(|v| (64.0..=80.0).contains(&v.length()))
         .map(|v| (v.angle() + FRAC_PI_2).rem_euclid(TAU) / TAU);
     let mut label = if slices.len() == 1 {
         "category"
@@ -179,9 +169,9 @@ fn donut(ui: &mut Ui, slices: &[Slice], currency: &str, link: &mut Link) {
         }
         let selected = hover.is_some_and(|t| (slice.start..slice.end).contains(&t));
         let color = style::color(slice.category);
-        let stroke = Stroke::new(if selected { 30.0 } else { 26.0 }, color);
+        let stroke = Stroke::new(if selected { 20.0 } else { 16.0 }, color);
         if slices.len() == 1 {
-            ui.painter().circle_stroke(center, 71.0, stroke);
+            ui.painter().circle_stroke(center, 72.0, stroke);
         } else {
             let angle = (slice.end - slice.start) * TAU;
             let gap = (angle * 0.05).min(0.016);
@@ -189,7 +179,7 @@ fn donut(ui: &mut Ui, slices: &[Slice], currency: &str, link: &mut Link) {
             let arc = (0..=steps)
                 .map(|i| {
                     let t = slice.start * TAU + gap + (angle - 2.0 * gap) * i as f32 / steps as f32;
-                    center + Vec2::angled(t - FRAC_PI_2) * 71.0
+                    center + Vec2::angled(t - FRAC_PI_2) * 72.0
                 })
                 .collect();
             ui.painter().add(Shape::line(arc, stroke));
@@ -259,7 +249,7 @@ fn recent(ui: &mut Ui, rows: &[Row<'_>], currency: &str, link: &mut Link) {
             |ui| {
                 if ui
                     .add(
-                        Button::new(RichText::new("View all →").color(FOREST))
+                        Button::new(RichText::new("View all →").color(ACCENT))
                             .frame_when_inactive(false),
                     )
                     .clicked()
@@ -277,11 +267,7 @@ fn recent(ui: &mut Ui, rows: &[Row<'_>], currency: &str, link: &mut Link) {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 let amount = money(entry.cents.into(), currency);
                 let button = Button::new(RichText::new(&entry.detail).size(15.0))
-                    .right_text(RichText::new(&amount).color(if entry.cents > 0 {
-                        FOREST
-                    } else {
-                        INK
-                    }))
+                    .right_text(RichText::new(&amount).color(INK))
                     .min_size(vec2(ui.available_width(), 25.0))
                     .frame_when_inactive(false)
                     .truncate();

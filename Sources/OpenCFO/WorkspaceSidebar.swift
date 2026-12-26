@@ -21,8 +21,8 @@ struct WorkspaceSidebar: View {
             .frame(height: 38)
             .background(WindowDragRegion())
             HStack(spacing: 9) {
-                LedgerMark().frame(width: 26, height: 26)
-                Text("Open CFO").font(.system(size: 22, weight: .medium, design: .serif))
+                LedgerMark().frame(width: 23, height: 23)
+                Text("Open CFO").font(.system(size: 17, weight: .medium)).tracking(-0.3)
             }.padding(.leading, 7).padding(.vertical, 8)
             searchField.padding(.vertical, 14)
             ScrollView {
@@ -96,7 +96,7 @@ struct WorkspaceSidebar: View {
         }
         .foregroundStyle(.secondary).padding(.horizontal, 8).frame(height: 32)
         .background(Color.surface, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focus.wrappedValue ? Color.forest : .rule))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focus.wrappedValue ? Color.action : .rule))
         .accessibilityHint("Search this month’s transactions (⌘K)")
     }
 
@@ -105,11 +105,11 @@ struct WorkspaceSidebar: View {
             expanded.wrappedValue.toggle()
         } label: {
             HStack(spacing: 4) {
-                Text(title.uppercased()).tracking(1.2).font(.system(size: 10, weight: .semibold))
+                Text(title).tracking(0.2).font(.system(size: 12, weight: .medium))
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
                     .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
             }.padding(.leading, 8).padding(.top, 21).padding(.bottom, 8)
-        }.buttonStyle(.plain).foregroundStyle(.secondary)
+        }.buttonStyle(.plain).foregroundStyle(Color.muted)
     }
 
     private func stepper(_ title: String, offset: Int, symbol: String) -> some View {
@@ -136,8 +136,9 @@ private struct SidebarItem: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: symbol).font(.system(size: tint == nil ? 13 : 8))
-                    .foregroundStyle(tint ?? Color.forest.opacity(selected ? 1 : 0.75)).frame(width: 18)
-                Text(title).lineLimit(1).fontWeight(selected ? .semibold : .regular)
+                    .foregroundStyle(tint ?? (selected ? Color.ink : .muted)).frame(width: 18)
+                Text(title).lineLimit(1).fontWeight(selected ? .medium : .regular)
+                    .foregroundStyle(selected ? Color.ink : .muted)
                 Spacer()
             }
             .padding(.horizontal, 10).frame(height: 32)

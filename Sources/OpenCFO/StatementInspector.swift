@@ -15,7 +15,7 @@ struct StatementInspector: View {
             if isPanel {
                 HStack {
                     Text(library.selected == nil ? "Statements" : "Transaction")
-                        .font(.system(size: 20, design: .serif))
+                        .font(.system(size: 20))
                     Spacer()
                     Button("Close inspector", systemImage: "xmark", action: library.closeInspector)
                         .labelStyle(.iconOnly).buttonStyle(CapsuleAction(iconOnly: true))
@@ -28,7 +28,7 @@ struct StatementInspector: View {
                    let row = source.entries.first(where: { $0.id == id }) {
                     VStack(alignment: .leading, spacing: 14) {
                         Label(row.detail, systemImage: row.category.symbol).font(.headline).textSelection(.enabled)
-                        Text(money(Decimal(row.cents) / 100, source.currency)).font(.system(size: 24, design: .serif))
+                        Text(money(Decimal(row.cents) / 100, source.currency)).font(.system(size: 24))
                         Divider()
                         LabeledContent("Date", value: row.date)
                         Divider()
@@ -76,14 +76,14 @@ struct StatementInspector: View {
     private func info(_ statement: Statement) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Image(systemName: "building.columns").foregroundStyle(Color.forest)
+                Image(systemName: "building.columns").foregroundStyle(Color.action)
                     .frame(width: 32, height: 32).background(Color.highlight, in: Circle())
                 VStack(alignment: .leading) {
                     Text(statement.bank).font(.headline)
                     Text(statement.kind.rawValue).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                CountBadge(count: statement.entries.count, tint: .forest)
+                CountBadge(count: statement.entries.count, tint: .action)
             }
             Divider()
             Text("\(statement.start) – \(statement.end)").font(.caption).monospacedDigit()
@@ -143,6 +143,6 @@ private struct EditSheet: View {
                     }
                 }.disabled(statement.validationError != nil).buttonStyle(CapsuleAction(prominent: true))
             }.padding()
-        }.frame(minWidth: 650, minHeight: 500).background(Color.paper).tint(Color.forest).disabled(saving)
+        }.frame(minWidth: 650, minHeight: 500).background(Color.paper).tint(Color.action).disabled(saving)
     }
 }

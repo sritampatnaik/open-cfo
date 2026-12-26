@@ -82,6 +82,7 @@ pub struct Review {
     results: Option<Receiver<open_cfo_core::Result<ParseResult>>>,
     processed: usize,
     editing: Option<usize>,
+    reveal_row: Option<usize>,
     confirm_remove: bool,
 }
 
@@ -90,7 +91,7 @@ impl Review {
         self.items.iter().any(|i| matches!(i.status, Status::Saved))
     }
 
-    pub fn edit(index: usize, statement: &Statement) -> Self {
+    pub fn edit(index: usize, statement: &Statement, row: Option<usize>) -> Self {
         let draft = Draft::new(statement.clone(), Vec::new());
         let item = Item {
             path: PathBuf::from(&statement.filename),
@@ -102,6 +103,7 @@ impl Review {
             results: None,
             processed: 1,
             editing: Some(index),
+            reveal_row: row,
             confirm_remove: false,
         }
     }
@@ -146,6 +148,7 @@ impl Review {
             results: Some(rx),
             processed: 0,
             editing: None,
+            reveal_row: None,
             confirm_remove: false,
         })
     }
@@ -178,22 +181,24 @@ impl Review {
         self.poll(known);
         if self.editing.is_none() {
             style::sidebar(ui, |ui| {
-                ui.heading("Review statements");
+                style::caption(ui, "Import queue");
                 ui.weak(format!("{} of {} read", self.processed, self.items.len()));
                 ui.add_space(10.0);
                 ScrollArea::vertical().show(ui, |ui| {
                     for (i, item) in self.items.iter_mut().enumerate() {
-                        let status = match &item.status {
-                            Status::Waiting => "Waiting…",
-                            Status::Failed(_) => "Skipped",
-                            Status::Saved => "Imported",
-                            Status::Ready(d) if d.error.is_some() => "Save failed",
-                            Status::Ready(d) if d.duplicate.is_some() => "Possible duplicate",
-                            Status::Ready(d) if d.statement.validation_error().is_some() => {
-                                "Needs details"
+                        let (status, color) = match &item.status {
+                            Status::Waiting => ("Waiting…", style::MUTED),
+                            Status::Failed(_) => ("Skipped", style::RUST),
+                            Status::Saved => ("Imported", style::FOREST),
+                            Status::Ready(d) if d.error.is_some() => ("Save failed", ERROR),
+                            Status::Ready(d) if d.duplicate.is_some() => {
+                                ("Possible duplicate", style::RUST)
                             }
-                            Status::Ready(d) if d.included => "Ready",
-                            Status::Ready(_) => "Excluded",
+                            Status::Ready(d) if d.statement.validation_error().is_some() => {
+                                ("Needs details", style::RUST)
+                            }
+                            Status::Ready(d) if d.included => ("Ready", style::FOREST),
+                            Status::Ready(_) => ("Excluded", style::MUTED),
                         };
                         let selected = self.selected == i;
                         let fill = if selected {
@@ -210,22 +215,25 @@ impl Review {
                                 ui.horizontal_top(|ui| {
                                     if let Status::Ready(draft) = &mut item.status {
                                         ui.visuals_mut().widgets.inactive.bg_stroke =
-                                            egui::Stroke::new(1.5, egui::Color32::WHITE);
+                                            egui::Stroke::new(1.0, style::MUTED);
                                         ui.checkbox(&mut draft.included, "")
                                             .on_hover_text("Include in import");
                                     }
+                                    let name = filename(&item.path);
                                     if ui
                                         .add(
-                                            egui::Button::new(filename(&item.path))
-                                                .wrap()
+                                            egui::Button::new(&name)
+                                                .truncate()
+                                                .right_text(())
                                                 .frame(false),
                                         )
+                                        .on_hover_text(name)
                                         .clicked()
                                     {
                                         self.selected = i;
                                     }
                                 });
-                                ui.weak(status);
+                                ui.label(RichText::new(status).size(13.0).color(color));
                             });
                         ui.add_space(8.0);
                     }
@@ -237,26 +245,44 @@ impl Review {
             .frame(style::page())
             .show(ui, |ui| {
                 let item = &mut self.items[self.selected];
-                ui.horizontal(|ui| {
-                    ui.add(Label::new(RichText::new(filename(&item.path)).heading()).truncate());
-                });
+                style::caption(
+                    ui,
+                    if self.editing.is_some() {
+                        "Edit statement"
+                    } else {
+                        "Review statement"
+                    },
+                );
+                let name = filename(&item.path);
+                ui.add(Label::new(RichText::new(&name).heading().size(27.0)).truncate())
+                    .on_hover_text(name);
                 ui.separator();
-                match &mut item.status {
-                    Status::Waiting => {
-                        ui.spinner();
-                        ui.label("Reading PDFs on this device…");
+                let body_height = (ui.available_height() - 60.0).max(80.0);
+                ui.allocate_ui(egui::vec2(ui.available_width(), body_height), |ui| {
+                    ui.set_min_height(body_height);
+                    match &mut item.status {
+                        Status::Waiting => {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.weak("Reading PDFs on this device…");
+                            });
+                        }
+                        Status::Failed(error) => {
+                            ScrollArea::vertical().show(ui, |ui| {
+                                ui.heading("This PDF was skipped");
+                                ui.colored_label(ERROR, error.as_str());
+                            });
+                        }
+                        Status::Saved => {
+                            ui.heading("Statement imported");
+                            ui.weak("Your statement and original PDF are saved on this device.");
+                        }
+                        Status::Ready(draft) => {
+                            let id = egui::IdSalt::new(&draft.statement.id);
+                            ui.push_id(id, |ui| draft.editor(ui, self.reveal_row.take()));
+                        }
                     }
-                    Status::Failed(error) => {
-                        ui.colored_label(ERROR, error.as_str());
-                    }
-                    Status::Saved => {
-                        ui.strong("Imported");
-                    }
-                    Status::Ready(draft) => {
-                        let id = egui::IdSalt::new(&draft.statement.id);
-                        ui.push_id(id, |ui| draft.editor(ui));
-                    }
-                }
+                });
                 ui.separator();
                 ui.horizontal(|ui| {
                     if let Some(index) = self.editing {
@@ -280,7 +306,7 @@ impl Review {
                             self.confirm_remove = true;
                         }
                     } else {
-                        ui.weak("Check the selected PDFs against their rows.");
+                        ui.weak("Only checked PDFs will be imported.");
                     }
                     style::right(ui, |ui| {
                         let mut pending = self.items.iter().filter_map(Item::pending);
@@ -291,7 +317,7 @@ impl Review {
                         let title = if self.editing.is_some() {
                             "Save changes".into()
                         } else {
-                            format!("Import {count}")
+                            format!("Import {count} PDF{}", if count == 1 { "" } else { "s" })
                         };
                         if ui.add_enabled(ready, style::primary(&title)).clicked() {
                             decision = Decision::Save;
@@ -371,14 +397,16 @@ fn read_pdf(path: &Path) -> open_cfo_core::Result<Vec<u8>> {
 }
 
 impl Draft {
-    fn editor(&mut self, ui: &mut Ui) {
+    fn editor(&mut self, ui: &mut Ui, reveal_row: Option<usize>) {
         let s = &mut self.statement;
+        ui.spacing_mut().item_spacing.y = 5.0;
+        ui.spacing_mut().interact_size.y = 28.0;
         ui.horizontal(|ui| {
             field(
                 ui,
                 "Bank",
                 &mut s.bank,
-                (ui.available_width() - 315.0).max(120.0),
+                (ui.available_width() - 287.0).max(120.0),
             );
             ui.vertical(|ui| {
                 ui.weak("Account");
@@ -402,7 +430,7 @@ impl Draft {
         if !self.warnings.is_empty() || self.duplicate.is_some() || self.error.is_some() {
             ScrollArea::vertical()
                 .id_salt("warnings")
-                .max_height(68.0)
+                .max_height(54.0)
                 .show(ui, |ui| {
                     if let Some(error) = &self.error {
                         ui.colored_label(ERROR, error);
@@ -421,67 +449,82 @@ impl Draft {
         ui.separator();
         let mut added = false;
         ui.horizontal(|ui| {
-            ui.strong(format!("Transactions ({})", s.entries.len()));
-            if ui.button("+  Add row").clicked() {
-                s.entries
-                    .insert(0, Entry::new(s.end.clone(), String::new(), 0));
-                self.amounts.insert(0, String::new());
-                added = true;
-            }
+            ui.heading("Transactions");
+            style::count(ui, s.entries.len());
+            style::right(ui, |ui| {
+                if ui.button("+  Add row").clicked() {
+                    s.entries
+                        .insert(0, Entry::new(s.end.clone(), String::new(), 0));
+                    self.amounts.insert(0, String::new());
+                    added = true;
+                }
+            });
         });
-        ui.weak("Use negative amounts for outflows. Transfers are excluded from totals.");
+        if s.entries.is_empty() {
+            ui.weak("No transactions found. Add a row to record one manually.");
+        } else {
+            ui.weak("Use negative amounts for outflows. Transfers are excluded from totals.");
+        }
         let mut remove = None;
+        // Align both ends of the scroll range to whole rows. Otherwise focusing
+        // a transaction near the end can leave a sliver of a row at the top.
+        let height = ui.spacing().interact_size.y;
+        let gap = ui.spacing().item_spacing.y;
+        let stride = height + gap;
+        let visible = ((ui.available_height() - 26.0 + gap) / stride)
+            .floor()
+            .max(1.0);
         let mut rows = ScrollArea::vertical()
             .id_salt("entries")
             .auto_shrink([false, false])
-            .max_height((ui.available_height() - 87.0).max(50.0));
+            .min_scrolled_height(height)
+            .max_height(visible * stride - gap);
         if added {
             rows = rows.vertical_scroll_offset(0.0);
+        } else if let Some(i) = reveal_row {
+            rows = rows.vertical_scroll_offset(i as f32 * stride);
         }
-        rows.show_rows(
-            ui,
-            ui.spacing().interact_size.y,
-            s.entries.len(),
-            |ui, range| {
-                for i in range {
-                    let entry = &mut s.entries[i];
-                    ui.push_id(entry.id, |ui| {
-                        if !entry.valid() {
-                            ui.visuals_mut().extreme_bg_color =
-                                egui::Color32::from_rgb(255, 227, 210);
+        rows.show_rows(ui, height, s.entries.len(), |ui, range| {
+            for i in range {
+                let entry = &mut s.entries[i];
+                ui.push_id(entry.id, |ui| {
+                    if !entry.valid() {
+                        ui.visuals_mut().extreme_bg_color = egui::Color32::from_rgb(255, 227, 210);
+                    }
+                    ui.horizontal(|ui| {
+                        let width = (ui.available_width() - 470.0).max(90.0);
+                        ui.add(
+                            TextEdit::singleline(&mut entry.date)
+                                .desired_width(96.0)
+                                .hint_text("YYYY-MM-DD"),
+                        );
+                        let detail = ui.add(
+                            TextEdit::singleline(&mut entry.detail)
+                                .desired_width(width)
+                                .hint_text("Description"),
+                        );
+                        if reveal_row == Some(i) {
+                            detail.request_focus();
                         }
-                        ui.horizontal(|ui| {
-                            let width = (ui.available_width() - 425.0).max(90.0);
-                            ui.add(
-                                TextEdit::singleline(&mut entry.date)
-                                    .desired_width(96.0)
-                                    .hint_text("YYYY-MM-DD"),
-                            );
-                            ui.add(
-                                TextEdit::singleline(&mut entry.detail)
-                                    .desired_width(width)
-                                    .hint_text("Description"),
-                            );
-                            style::category_picker(ui, &mut entry.category);
-                            let text = &mut self.amounts[i];
-                            if ui
-                                .add(
-                                    TextEdit::singleline(text)
-                                        .desired_width(103.0)
-                                        .hint_text("±0.00"),
-                                )
-                                .changed()
-                            {
-                                entry.cents = parse_cents(text).unwrap_or_default();
-                            }
-                            if ui.button("×").on_hover_text("Remove row").clicked() {
-                                remove = Some(i);
-                            }
-                        });
+                        style::category_picker(ui, &mut entry.category);
+                        let text = &mut self.amounts[i];
+                        if ui
+                            .add(
+                                TextEdit::singleline(text)
+                                    .desired_width(103.0)
+                                    .hint_text("±0.00"),
+                            )
+                            .changed()
+                        {
+                            entry.cents = parse_cents(text).unwrap_or_default();
+                        }
+                        if ui.button("×").on_hover_text("Remove row").clicked() {
+                            remove = Some(i);
+                        }
                     });
-                }
-            },
-        );
+                });
+            }
+        });
         if let Some(i) = remove {
             s.entries.remove(i);
             self.amounts.remove(i);
@@ -497,4 +540,33 @@ fn field(ui: &mut Ui, title: &str, text: &mut String, width: f32) {
         ui.weak(title);
         ui.add(TextEdit::singleline(text).desired_width(width));
     });
+}
+
+#[test]
+fn review_keeps_actions_visible_with_warnings_at_minimum_size() {
+    let mut statement = open_cfo_core::parse("", "statement.pdf", "synthetic").statement;
+    statement.filename = format!("{}.pdf", "Long name ".repeat(30));
+    statement.entries.push(Entry::new("".into(), "".into(), 0));
+    let mut review = Review::edit(0, &statement, None);
+    review.editing = None;
+    if let Status::Ready(draft) = &mut review.items[0].status {
+        draft.warnings = vec!["Check statement".into(); 20];
+        draft.duplicate = Some(statement.filename);
+    }
+    let ctx = egui::Context::default();
+    style::configure(&ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(920.0, 540.0));
+    let input = egui::RawInput {
+        screen_rect: Some(screen),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        assert!(matches!(review.show(ui, &[]), Decision::None));
+        assert!(
+            screen.expand(1.0).contains_rect(ui.min_rect()),
+            "{:?}",
+            ui.min_rect()
+        );
+    });
+    output.textures_delta.clear();
 }

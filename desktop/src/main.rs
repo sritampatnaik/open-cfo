@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod dashboard;
+mod overview;
 mod review;
 mod style;
 
@@ -33,7 +34,7 @@ struct App(open_cfo_core::Result<Workspace>);
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         CentralPanel::no_frame()
-            .frame(Frame::NONE.fill(style::NAVY).inner_margin(5))
+            .frame(Frame::NONE.fill(style::PAPER))
             .show(ui, |ui| match &mut self.0 {
                 Ok(workspace) => workspace.ui(ui, frame),
                 Err(error) => {
@@ -41,7 +42,7 @@ impl eframe::App for App {
                     style::page().show(ui, |ui| {
                         ui.heading("Could not open your local library");
                         ui.label(message);
-                        if ui.button("Retry").clicked() {
+                        if ui.add(style::primary("Retry")).clicked() {
                             self.0 = Workspace::open();
                         }
                     });
@@ -78,7 +79,7 @@ impl Workspace {
             let dismissed = ui
                 .horizontal(|ui| {
                     let clicked = ui.button("Dismiss").clicked();
-                    ui.colored_label(egui::Color32::WHITE, error);
+                    ui.colored_label(style::ERROR, error);
                     clicked
                 })
                 .inner;
@@ -139,7 +140,9 @@ impl Workspace {
                     self.review = Some(Review::scan(paths, &self.statements, ctx.clone())?);
                 }
             }
-            Action::Edit(index) => self.review = Some(Review::edit(index, &self.statements[index])),
+            Action::Edit(index, row) => {
+                self.review = Some(Review::edit(index, &self.statements[index], row))
+            }
             Action::Export(index) => {
                 let statement = &self.statements[index];
                 if let Some(path) = dialog()

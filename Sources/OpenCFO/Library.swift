@@ -50,6 +50,14 @@ final class Library {
     }
 
     var summary: MonthSummary { index[month ?? ""]?[currency] ?? MonthSummary() }
+    // Keep the same group of six visible when selecting any bar in the chart.
+    var recentSummaries: [(month: String, summary: MonthSummary)] {
+        let available = months.filter { index[$0]?[currency] != nil }
+        guard let selected = available.firstIndex(of: month ?? "") else { return [] }
+        return available.dropFirst(selected / 6 * 6).prefix(6).reversed().compactMap { key in
+            index[key]?[currency].map { (key, $0) }
+        }
+    }
     var months: [String] { index.keys.sorted(by: >) }
     var currencies: [String] { index[month ?? ""]?.keys.sorted() ?? [] }
     var sources: [Statement] {

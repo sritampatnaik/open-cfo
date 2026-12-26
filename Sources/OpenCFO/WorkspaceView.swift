@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 @MainActor
 struct WorkspaceView: View {
     @State private var library = Library()
-    @AppStorage("sidebarWidth") private var sidebarWidth = 250.0
+    @AppStorage("sidebarWidth") private var sidebarWidth = 216.0
     @AppStorage("detailsWidth") private var detailsWidth = 288.0
     @State private var showsSidebar = true
     @FocusState private var searching: Bool
@@ -54,7 +54,9 @@ struct WorkspaceView: View {
                 }
             }
         }
-        .background(WorkspaceTint())
+        .background(Color.sidebar)
+        .foregroundStyle(Color.ink)
+        .tint(Color.forest)
         .ignoresSafeArea()
         .background {
             Group {
@@ -100,64 +102,58 @@ struct WorkspaceView: View {
     }
 
     private func header(count: Int) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                if !showsSidebar {
-                    Button("Show sidebar", systemImage: "sidebar.left", action: toggleSidebar)
-                        .labelStyle(.iconOnly).buttonStyle(.plain).padding(.leading, 72)
-                }
-                Image(systemName: "chart.bar.fill").font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white).frame(width: 24, height: 24)
-                    .background(.blue.gradient, in: RoundedRectangle(cornerRadius: 6))
-                Text("Open CFO").font(.title3.weight(.semibold)).fixedSize()
+        HStack(spacing: 12) {
+            if !showsSidebar {
+                Button("Show sidebar", systemImage: "sidebar.left", action: toggleSidebar)
+                    .labelStyle(.iconOnly).buttonStyle(.plain).padding(.leading, 64)
+            }
+            VStack(alignment: .leading, spacing: 3) {
                 if let month = library.month {
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                    Label(monthLabel(month), systemImage: "calendar").lineLimit(1).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if library.page != .statements {
-                    Button {
-                        if library.showsInspector { library.closeInspector() } else { library.showsInspector = true }
-                    } label: {
-                        Image(systemName: "sidebar.right")
+                    HStack(spacing: 6) {
+                        Text(library.page.rawValue.uppercased()).tracking(1.2).font(.system(size: 10, weight: .semibold))
+                        CountBadge(count: count, tint: .forest)
                     }
+                    Text(monthLabel(month)).font(.system(size: 27, design: .serif))
+                } else {
+                    Text("Welcome").font(.system(size: 27, design: .serif))
+                }
+            }.lineLimit(1).minimumScaleFactor(0.65)
+            Spacer(minLength: 0)
+            if library.currencies.count > 1 {
+                Picker("Currency", selection: $library.currency) {
+                    ForEach(library.currencies, id: \.self) { Text($0) }
+                }.labelsHidden().fixedSize().onChange(of: library.currency) { _, _ in
+                    library.navigate(library.page)
+                }
+            } else {
+                Text(library.currency).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+            }
+            Button("Import PDFs", systemImage: "plus") { choosing = true }
+                .buttonStyle(CapsuleAction(prominent: true)).keyboardShortcut("o").disabled(!library.ready)
+            if library.page != .statements {
+                Button {
+                    if library.showsInspector { library.closeInspector() } else { library.showsInspector = true }
+                } label: { Image(systemName: "sidebar.right") }
                     .buttonStyle(CapsuleAction(iconOnly: true)).help("Toggle inspector (⌥⌘I)")
                     .keyboardShortcut("i", modifiers: [.command, .option])
-                }
             }
-            .padding(.horizontal, 20).frame(height: 48).background(WindowDragRegion())
-            Divider()
-            HStack(spacing: 10) {
-                Label(library.page.rawValue, systemImage: library.page.symbol).font(.headline).lineLimit(1)
-                CountBadge(count: count, tint: .blue)
-                Spacer(minLength: 0)
-                if library.currencies.count > 1 {
-                    Picker("Currency", selection: $library.currency) {
-                        ForEach(library.currencies, id: \.self) { Text($0) }
-                    }.labelsHidden().fixedSize().onChange(of: library.currency) { _, _ in
-                        library.navigate(library.page)
-                    }
-                } else {
-                    Text(library.currency).font(.callout.weight(.medium)).foregroundStyle(.secondary)
-                }
-                Button("Import PDFs…") { choosing = true }
-                    .buttonStyle(CapsuleAction()).keyboardShortcut("o").disabled(!library.ready)
-            }
-            .padding(.horizontal, 20).frame(height: 48)
         }
+        .padding(.horizontal, 24).frame(height: 84).background(WindowDragRegion())
     }
 
     @ViewBuilder private func content(summary: MonthSummary, rows: [Entry]) -> some View {
         if !library.ready {
             ProgressView()
         } else if library.statements.isEmpty {
-            ContentUnavailableView {
-                Label("Import your statements", systemImage: "doc.on.doc")
-            } description: {
-                Text("Drop bank or credit card PDFs here.\nReview the transactions before saving them on this Mac.")
-            } actions: {
-                Button("Choose PDFs…") { choosing = true }.buttonStyle(CapsuleAction())
-            }
+            VStack(spacing: 16) {
+                LedgerMark().frame(width: 52, height: 52)
+                Text("Your first month").font(.system(size: 32, design: .serif))
+                Text("Drop bank or credit card PDFs here, then check the transactions before saving them on this Mac.")
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 312)
+                Button("Choose PDFs…") { choosing = true }.buttonStyle(CapsuleAction(prominent: true))
+                Label("No account or bank login needed", systemImage: "lock")
+                    .font(.callout).foregroundStyle(.secondary)
+            }.padding(24)
         } else if library.page == .statements {
             StatementInspector(library: library)
         } else {

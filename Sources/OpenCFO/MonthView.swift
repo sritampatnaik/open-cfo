@@ -1,3 +1,4 @@
+import Charts
 import OpenCFOStorage
 import SwiftUI
 
@@ -7,166 +8,217 @@ struct MonthView: View {
     let rows: [Entry]
 
     var body: some View {
-        if library.page == .overview {
-            overview
-        } else {
-            transactionList
-        }
-    }
-
-    private var overview: some View {
-        let incoming = summary.entries.filter { $0.cents > 0 && $0.category != .transfer }
-        let outgoing = summary.entries.filter { $0.cents < 0 && $0.category != .transfer }
-        let banks = self.banks
-        return GeometryReader { geometry in
-            let width = max(248, (geometry.size.width - 56) / 3)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
-                    lane("Inflow", symbol: "arrow.down.left.circle.fill", tint: .green, count: incoming.count,
-                         value: summary.inflow) {
-                        transactionCards(incoming, banks: banks)
-                    }
-                    lane("Outflow", symbol: "arrow.up.right.circle.fill", tint: .orange, count: outgoing.count,
-                         value: summary.outflow) {
-                        transactionCards(outgoing, banks: banks)
-                    }
-                    lane("Net cash flow", symbol: "equal.circle.fill", tint: .blue, count: nil,
-                         value: summary.inflow - summary.outflow) {
-                        spending
-                    }
-                }
-                .frame(width: width * 3 + 24, height: max(0, geometry.size.height - 32))
-                .padding(16)
-            }
-        }
-    }
-
-    private func lane<Content: View>(_ title: String, symbol: String, tint: Color, count: Int?,
-                                     value: Decimal, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).foregroundStyle(tint)
-                Text(title).font(.headline)
-                if let count { CountBadge(count: count) }
-                Spacer()
-            }
-            .padding(.horizontal, 6).padding(.top, 5)
-            Text(money(value, library.currency)).font(.title2.weight(.semibold)).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6)
+        GeometryReader { geometry in
+            let compact = geometry.size.width < 780
+            let layout = compact ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))
+            let overview = library.page == .overview
+            let banks = banksByRow
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    content()
-                }
-                .padding(2)
-            }.scrollIndicators(.never)
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-    }
-
-    @ViewBuilder private func transactionCards(_ entries: [Entry], banks: [UUID: String]) -> some View {
-        if entries.isEmpty {
-            Text("No transactions").foregroundStyle(.secondary).padding(6)
-        }
-        ForEach(entries) { entry in
-            Button { library.inspect(entry) } label: {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "creditcard").font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.blue).frame(width: 17, height: 17)
-                            .background(.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-                        Text(entry.date).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(money(Decimal(entry.cents) / 100, library.currency))
-                            .monospacedDigit().fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.7)
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if overview {
+                        layout {
+                            cashFlow
+                            spending
+                        }
+                        .padding(.bottom, 26)
+                        HStack {
+                            Text("Recent transactions").font(.system(size: 20, design: .serif))
+                            Spacer()
+                            Button("View all", systemImage: "arrow.right") { library.navigate(.transactions) }
+                                .buttonStyle(.link).font(.callout.weight(.medium))
+                        }.padding(.bottom, 12)
+                    } else if let category = library.category {
+                        Button(category.rawValue, systemImage: "xmark.circle") { library.category = nil }
+                            .buttonStyle(CapsuleAction()).padding(.bottom, 12)
                     }
-                    Text(entry.detail).font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
-                    HStack(spacing: 5) {
-                        categoryChip(entry.category)
-                        if let bank = banks[entry.id] {
-                            Label(bank, systemImage: "building.columns").tagStyle()
+                    if rows.isEmpty {
+                        ContentUnavailableView("No matching transactions", systemImage: "magnifyingglass")
+                    } else {
+                        Divider()
+                        ForEach(rows.prefix(overview ? 6 : rows.count)) { row in
+                            TransactionRow(row: row, bank: banks[row.id], currency: library.currency,
+                                           selected: library.selected == row.id, width: geometry.size.width) {
+                                library.inspect(row)
+                            }
+                            Divider()
                         }
                     }
                 }
-                .padding(12).paperCard(selected: library.selected == entry.id).contentShape(Rectangle())
-            }.buttonStyle(.plain).help(entry.detail)
+                .padding(.horizontal, compact ? 18 : 28).padding(.vertical, 22)
+            }
         }
+    }
+
+    private var cashFlow: some View {
+        let history = library.recentSummaries
+        let largest = history.reduce(Decimal(0)) { max($0, $1.summary.inflow, $1.summary.outflow) }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Net cash flow").font(.headline)
+                Spacer()
+                Text("Excludes transfers").font(.caption).foregroundStyle(.secondary)
+            }
+            Text(money(summary.inflow - summary.outflow, library.currency))
+                .font(.system(size: 34, weight: .medium, design: .serif))
+                .lineLimit(1).minimumScaleFactor(0.5)
+            HStack(spacing: 16) {
+                metric("Inflow", summary.inflow, .forest)
+                metric("Outflow", summary.outflow, Category.dining.tint)
+            }
+            Spacer(minLength: 0)
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(history, id: \.month) { key, totals in
+                    Button {
+                        library.select(key)
+                    } label: {
+                        VStack(spacing: 8) {
+                            HStack(alignment: .bottom, spacing: 4) {
+                                bar(totals.inflow, max: largest, color: .forest)
+                                bar(totals.outflow, max: largest, color: Category.dining.tint)
+                            }
+                            .frame(height: 88, alignment: .bottom)
+                            .opacity(key == library.month ? 1 : 0.58)
+                            Text(monthLabel(key).prefix(3))
+                                .font(.caption.weight(key == library.month ? .bold : .regular))
+                        }
+                        .frame(maxWidth: .infinity).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(monthLabel(key))
+                    .accessibilityValue(flowLabel(totals))
+                    .help("\(monthLabel(key)) · \(flowLabel(totals))")
+                }
+            }
+            .background {
+                VStack(spacing: 0) {
+                    Divider()
+                    Spacer()
+                    Divider()
+                    Spacer()
+                    Divider()
+                }.padding(.bottom, 21)
+            }
+        }
+        .padding(20).frame(maxWidth: .infinity).frame(height: 284).paperCard()
+    }
+
+    private func flowLabel(_ totals: MonthSummary) -> String {
+        "Inflow \(money(totals.inflow, library.currency)), outflow \(money(totals.outflow, library.currency))"
+    }
+
+    private func bar(_ amount: Decimal, max: Decimal, color: Color) -> some View {
+        let ratio = max > 0 ? NSDecimalNumber(decimal: amount / max).doubleValue : 0
+        return RoundedRectangle(cornerRadius: 4)
+            .fill(color).frame(maxWidth: 21).frame(height: 88 * ratio)
+    }
+
+    private func metric(_ label: String, _ amount: Decimal, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Circle().fill(color).frame(width: 8, height: 8)
+                Text(label).foregroundStyle(.secondary).font(.callout)
+            }
+            Text(money(amount, library.currency)).monospacedDigit().fontWeight(.medium)
+                .lineLimit(1).minimumScaleFactor(0.6)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var spending: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Excludes transfers").font(.caption).foregroundStyle(.secondary)
-            Divider()
+        let items = summary.spending.sorted {
+            $0.value == $1.value ? $0.key.rawValue < $1.key.rawValue : $0.value > $1.value
+        }
+        return VStack(alignment: .leading, spacing: 12) {
             Text("Spending by category").font(.headline)
-            if summary.spending.isEmpty {
-                Text("No spending").foregroundStyle(.secondary)
-            }
-            ForEach(summary.spending.sorted { $0.value > $1.value }, id: \.key) { category, amount in
-                Button {
-                    library.navigate(.transactions, category: category)
-                } label: {
-                    VStack(spacing: 8) {
-                        HStack {
-                            Circle().fill(category.tint).frame(width: 8, height: 8)
-                            Text(category.rawValue).fontWeight(.medium)
-                            Spacer()
-                            Text(money(amount, library.currency)).monospacedDigit()
-                        }
-                        ProgressView(value: NSDecimalNumber(decimal: amount / summary.outflow).doubleValue)
-                            .progressViewStyle(.linear).tint(category.tint)
-                    }.padding(12).paperCard().contentShape(Rectangle())
-                }.buttonStyle(.plain).help("View \(category.rawValue) transactions")
-            }
-            Button("All transactions", systemImage: "arrow.right") { library.navigate(.transactions) }
-                .buttonStyle(.plain).foregroundStyle(.secondary).padding(5)
-        }.padding(.horizontal, 3)
-    }
-
-    private var transactionList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let category = library.category {
-                Button(category.rawValue, systemImage: "xmark.circle") { library.category = nil }
-                    .buttonStyle(CapsuleAction())
-            }
-            if rows.isEmpty {
-                ContentUnavailableView("No matching transactions", systemImage: "magnifyingglass")
+            if items.isEmpty {
+                ContentUnavailableView("No spending", systemImage: "chart.pie")
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 6) {
-                        ForEach(rows) { row in
-                            Button { library.inspect(row) } label: {
-                                HStack(spacing: 10) {
-                                    Text(row.date.suffix(5)).font(.caption).foregroundStyle(.secondary)
-                                    Text(row.detail).lineLimit(1)
-                                    Spacer()
-                                    categoryChip(row.category)
-                                    Text(money(Decimal(row.cents) / 100, library.currency))
-                                        .monospacedDigit().fontWeight(.medium)
-                                        .foregroundStyle(row.cents > 0 ? Color.green : .primary)
-                                }
-                                .padding(12).paperCard(selected: library.selected == row.id)
-                                .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                HStack(spacing: 14) {
+                    Chart(items, id: \.key) { category, amount in
+                        SectorMark(angle: .value("Spent", NSDecimalNumber(decimal: amount).doubleValue),
+                                   innerRadius: .ratio(0.72), angularInset: items.count > 1 ? 1 : 0)
+                            .cornerRadius(2).foregroundStyle(category.tint)
+                            .accessibilityLabel(category.rawValue)
+                            .accessibilityValue(money(amount, library.currency))
+                    }
+                    .frame(maxWidth: 154).aspectRatio(1, contentMode: .fit)
+                    .overlay {
+                        VStack(spacing: 2) {
+                            Text(items.count.formatted()).font(.system(size: 24, design: .serif))
+                            Text(items.count == 1 ? "category" : "categories").font(.caption).foregroundStyle(.secondary)
+                        }.accessibilityHidden(true)
+                    }
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(items, id: \.key) { category, amount in
+                                Button {
+                                    library.navigate(.transactions, category: category)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Circle().fill(category.tint).frame(width: 8, height: 8)
+                                        Text(category.rawValue).lineLimit(1)
+                                        Spacer(minLength: 2)
+                                        Text(amount.formatted(.number.precision(.fractionLength(2))))
+                                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                                    }.frame(height: 26).contentShape(Rectangle())
+                                }.font(.callout).buttonStyle(.plain)
+                                    .help("\(category.rawValue) · \(money(amount, library.currency))")
+                            }
                         }
-                    }.padding(2)
-                }
+                    }.frame(minWidth: 155)
+                }.frame(maxHeight: .infinity)
             }
-        }.padding(16)
+        }
+        .padding(20).frame(maxWidth: .infinity).frame(height: 284).paperCard()
     }
 
-    private func categoryChip(_ category: Category) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(category.tint).frame(width: 7, height: 7)
-            Text(category.rawValue)
-        }.tagStyle()
-    }
-
-    private var banks: [UUID: String] {
+    private var banksByRow: [UUID: String] {
         var result: [UUID: String] = [:]
         for statement in library.sources {
             for entry in statement.entries { result[entry.id] = statement.bank }
         }
         return result
+    }
+}
+
+private struct TransactionRow: View {
+    let row: Entry
+    let bank: String?
+    let currency: String
+    let selected: Bool
+    let width: CGFloat
+    let inspect: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: inspect) {
+            HStack(spacing: 12) {
+                Image(systemName: row.category.symbol).frame(width: 30, height: 30)
+                    .background(row.category.tint.opacity(0.18), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.detail).lineLimit(1).fontWeight(.medium)
+                    if width < 720 {
+                        Text([bank, width < 570 ? row.category.rawValue : nil].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if width >= 720 {
+                    Text(bank ?? "").foregroundStyle(.secondary).lineLimit(1).frame(width: 100, alignment: .leading)
+                }
+                if width >= 570 {
+                    Text(row.category.rawValue).foregroundStyle(.secondary).frame(width: 104, alignment: .leading)
+                }
+                Text(row.date.suffix(5)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    .frame(width: 42, alignment: .trailing)
+                Text(money(Decimal(row.cents) / 100, currency))
+                    .fontWeight(.medium).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                    .foregroundStyle(row.cents > 0 ? Color.forest : .ink)
+                    .frame(width: width >= 570 ? 150 : 118, alignment: .trailing)
+            }
+            .padding(.horizontal, 8).frame(height: 49)
+            .background(Color.highlight.opacity(selected ? 1 : hovered ? 0.5 : 0))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { hovered = $0 }.help(row.detail)
     }
 }

@@ -13,11 +13,10 @@ enum Request {
         text: String,
         filename: String,
         id: String,
+        automatic: bool,
     },
-    Analyze {
-        text: String,
-        key: String,
-    },
+    OpenaiMode,
+    ConfigureOpenai(crate::ai::Change),
     Suggest(String),
     ParseCents(String),
     Digest,
@@ -39,8 +38,14 @@ fn json(value: impl Serialize) -> Result<Vec<u8>> {
 fn handle(store: Option<&Store>, request: Request, pdf: &[u8]) -> Result<Vec<u8>> {
     let store = || store.ok_or(Error::Invalid("Open the ledger first."));
     match request {
-        Request::Parse { text, filename, id } => json(parse(&text, &filename, &id)),
-        Request::Analyze { text, key } => json(crate::ai::analyze(&text, &key)?),
+        Request::Parse {
+            text,
+            filename,
+            id,
+            automatic,
+        } => json(parse(&text, &filename, &id).with_openai(automatic)),
+        Request::OpenaiMode => json(store()?.openai_mode()?),
+        Request::ConfigureOpenai(change) => json(store()?.configure_openai(change)?),
         Request::Suggest(detail) => json(Category::suggest(&detail)),
         Request::ParseCents(text) => json(parse_cents(&text)),
         Request::Digest => json(digest(pdf)),

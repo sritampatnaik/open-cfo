@@ -17,8 +17,8 @@ public enum Category: String, Codable, CaseIterable, Sendable {
         let text = " " + description.lowercased().split { !$0.isLetter && !$0.isNumber }
             .joined(separator: " ") + " "
         let rules: [(Category, [String])] = [
-            (.transfer, ["transfer", "card payment", "payment received", "payment thank you", "cc payment"]),
             (.income, ["salary", "payroll", "dividend", "interest paid"]),
+            (.transfer, ["own account transfer", "internal transfer", "card payment", "payment thank you", "cc payment"]),
             (.groceries, ["groceries", "grocery", "supermarket", "fairprice", "ntuc", "cold storage", "sheng siong"]),
             (.dining, ["restaurant", "cafe", "coffee", "grabfood", "foodpanda", "deliveroo", "starbucks", "mcdonalds", "pizza"]),
             (.transport, ["grab", "gojek", "uber", "mrt", "simplygo", "bus", "taxi", "petrol", "parking"]),
@@ -68,7 +68,7 @@ public struct Entry: Codable, Identifiable, Sendable, Equatable {
 
     public var valid: Bool {
         CivilDate.valid(date) && !detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && cents != 0 && cents.magnitude <= 999_999_999_999_99
+            && cents != 0 && cents.magnitude <= 99_999_999_999_999
     }
 }
 

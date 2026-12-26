@@ -60,6 +60,16 @@ final class StatementTests: XCTestCase {
         XCTAssertEqual(result.warnings.count, 3)
     }
 
+    func testPDFKitMergedRows() {
+        let result = parse("""
+            DBS Savings Account Statement SGD Period: 01/01/2026 to 31/01/2026
+            01/01/2026 Salary +1500.00 03/01/2026 Cafe -25.10
+            """)
+        XCTAssertEqual(result.statement.entries.map(\.date), ["2026-01-01", "2026-01-03"])
+        XCTAssertEqual(result.statement.entries.map(\.cents), [150000, -2510])
+        XCTAssertEqual(result.statement.entries.map(\.category), [.income, .dining])
+    }
+
     func testAmbiguousStatementsRequireCorrection() {
         var statement = parse("01/04/26 Unclassified +1.00").statement
         XCTAssertEqual(statement.entries.first?.category, .other)
@@ -72,6 +82,18 @@ final class StatementTests: XCTestCase {
         statement.start = "2026-02-29"
         XCTAssertNotNil(statement.validationError)
         XCTAssertTrue(parse("No rows").statement.entries.isEmpty)
+    }
+
+    func testCardRepaymentAndSalaryTransferAreDistinct() {
+        let card = parse("""
+            OCBC Credit Card Statement SGD
+            01/04/2026 - 30/04/2026
+            02 Apr Payment Received 110.00 CR
+            """)
+        XCTAssertTrue(card.warnings.isEmpty)
+        XCTAssertEqual(card.statement.entries.first?.category, .transfer)
+        XCTAssertEqual(Category.suggest(for: "Transfer Salary"), .income)
+        XCTAssertEqual(Category.suggest(for: "Transfer Rent"), .housing)
     }
 
     func testStoreReopenEditDeleteDuplicateAndPDFIntegrity() async throws {

@@ -15,7 +15,7 @@ public enum StatementParser {
     ]
     private static let monthNames = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
                                      "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
-    private static let monthPattern = "(?:" + monthNames.joined(separator: "|") + ")[a-z]*"
+    private static let monthPattern = #"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"#
     private static let dates = try! NSRegularExpression(pattern:
         #"(?i)\b(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.](?:\d{4}|\d{2})|\d{1,2}/\d{1,2}|\d{1,2}[- ]?\#(monthPattern)(?:[- ,]+\d{4})?|\#(monthPattern) +\d{1,2}(?:[, ]+\d{4})?)\b"#)
     private static let money = try! NSRegularExpression(pattern:
@@ -45,10 +45,27 @@ public enum StatementParser {
         return CivilDate.iso(month > lastMonth ? year - 1 : year, month, day)
     }
 
-    public static func parse(text: String, filename: String, id: String) -> ParseResult {
-        let lines = text.split(whereSeparator: \.isNewline).map {
-            $0.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    // PDFKit can concatenate adjacent rows. A date after an amount starts a
+    // new row, but a second date before the amount can be the posting date.
+    private static func splitRows(_ raw: Substring) -> [String] {
+        let line = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let dateRanges = matches(dates, line)
+        guard dateRanges.count > 1 else { return [line] }
+        var amounts = matches(money, line)[...]
+        var rows = [String]()
+        var start = line.startIndex
+        for range in dateRanges.dropFirst() {
+            guard let amount = amounts.first, amount.upperBound <= range.lowerBound else { continue }
+            rows.append(String(line[start..<range.lowerBound]).trimmingCharacters(in: .whitespaces))
+            start = range.lowerBound
+            amounts = amounts.drop { $0.lowerBound < start }
         }
+        rows.append(String(line[start...]))
+        return rows
+    }
+
+    public static func parse(text: String, filename: String, id: String) -> ParseResult {
+        let lines = text.split(whereSeparator: \.isNewline).flatMap(splitRows)
         // A card repayment in a current account must not identify the
         // statement as a credit card (or its payee as the issuing bank).
         let headerLines = lines.prefix(25).prefix { line in
@@ -95,6 +112,7 @@ public enum StatementParser {
                 continue
             }
             guard let first = matches(dates, line).first, first.lowerBound == line.startIndex else { continue }
+            if amounts.isEmpty && matches(dates, line).count == 2 { continue }
             if ["CLOSING BALANCE", "BALANCE C/F", "PREVIOUS BALANCE", "TOTAL DUE"].contains(where: upper.contains) {
                 continue
             }
@@ -131,12 +149,13 @@ public enum StatementParser {
                 signed = incoming.contains(where: detail.uppercased().contains) ? value : -value
             }
             previousBalance = balance
-            entries.append(Entry(date: day, detail: detail, cents: signed))
+            let repayment = kind == .credit && detail.uppercased().contains("PAYMENT RECEIVED")
+            entries.append(Entry(date: day, detail: detail, cents: signed, category: repayment ? .transfer : nil))
         }
         var warnings = [String]()
         if start == nil || end == nil { warnings.append("Confirm the statement period.") }
-        if inferred > 0 { warnings.append("Check the signs of \(inferred) unsigned amounts.") }
-        if skipped > 0 { warnings.append("\(skipped) possible rows could not be read.") }
+        if inferred > 0 { warnings.append(inferred == 1 ? "Check the sign of one unsigned amount." : "Check the signs of \(inferred) unsigned amounts.") }
+        if skipped > 0 { warnings.append(skipped == 1 ? "One possible row could not be read." : "\(skipped) possible rows could not be read.") }
         if entries.isEmpty { warnings.append("No transactions detected. Add rows or save the PDF only.") }
         let statement = Statement(id: id, filename: filename, bank: bank, kind: kind, currency: currency,
                                   start: start ?? entries.map(\.date).min() ?? end ?? "",

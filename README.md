@@ -75,6 +75,35 @@ rows, foreign amounts and scans can produce wrong or missing transactions.
 postings in regenerated statements are flagged and unchecked by default.
 Overlapping periods are not automatically reconciled.
 
+### Optional OpenAI review
+
+Normal import and categorization use local rules and need no key or internet.
+For a second pass, select an unsaved PDF in the import queue and choose
+**Review with OpenAI…**. This is optional **for each file**, even in a batch.
+
+1. Inspect the editable text. Open CFO constructs a short header and selects
+   candidate lines from locally extracted text. It filters common personal
+   fields and masks patterns such as long numbers and email addresses. It can
+   miss identifiers or omit rows. Remove names and anything else you don't
+   want to send. No preview is offered for empty or oversized text (100 KB).
+2. Enter your own [OpenAI API key](https://platform.openai.com/api-keys) in the
+   password field. It stays in memory for this import batch, not in the ledger
+   or preferences. Check the approval box, then choose **Send to OpenAI**.
+   Edits reset approval. API usage is billed to your OpenAI account.
+3. Compare the returned rows with the PDF. Choose **Keep original draft** to
+   discard the suggestions, or **Use this draft** to replace this file's
+   draft. Check the statement period, amounts, signs, categories and any
+   missing rows before clicking **Import**. A Transfer suggestion is not a
+   verified match to another account.
+
+The Rust core calls the OpenAI Responses API directly over HTTPS. GPT‑6.2 Sol
+receives the approved text (potentially including banks, balances, merchants,
+dates and amounts) for extraction. GPT‑6 Luna receives only descriptions taken
+from that text for classification. The app never uploads the PDF, filename,
+local identifiers or other statements. Both requests set `store: false`;
+[OpenAI's API data retention policies](https://developers.openai.com/api/docs/guides/your-data)
+still apply. If either request fails, the original draft remains available.
+
 ## Storage and tests
 
 Imported PDFs and transactions stay in one SQLite database:
@@ -84,9 +113,8 @@ Imported PDFs and transactions stay in one SQLite database:
 - macOS: `~/Library/Application Support/OpenCFO/ledger.sqlite` (existing libraries open without conversion)
 
 The database is not separately encrypted; use disk encryption and check your backup settings.
-Classification uses local merchant and description rules, with manual
-corrections. The app makes no OpenAI or other network requests. It does not
-require an API key.
+No network request is made unless you explicitly choose **Send to OpenAI**.
+Automated tests use synthetic responses and don't require a real API key.
 
 ```sh
 cargo test --workspace --locked

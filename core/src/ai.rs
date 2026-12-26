@@ -1,8 +1,11 @@
 //! Statement processing network boundary. Neither call has access to a PDF, path or ledger.
-use crate::{Category, Entry, Error, Result, parse_cents, parser};
+use crate::{Category, Entry, Error, ParseResult, Result, parse_cents, parser};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, time::Duration};
+
+mod settings;
+pub use settings::{Change, Mode};
 
 pub(crate) const MAX_BYTES: usize = 100_000;
 const RESPONSES: &str = "https://api.openai.com/v1/responses";
@@ -11,25 +14,66 @@ const DECISIONS: &str = "https://api.openai.com/v1/decisions";
 const BATCH_SIZE: usize = 100;
 // A review heuristic, not a calibrated estimate of financial accuracy.
 const REVIEW_THRESHOLD: f64 = 0.75;
-const INVALID: Error = Error::Invalid(
-    "OpenAI returned incomplete or unverified rows. Check the text or continue with the local draft.",
-);
+const INVALID: Error = Error::Invalid("OpenAI returned incomplete or unverified rows.");
 
-/// Call only after the user has reviewed and approved this single statement.
-/// Synchronous: desktop clients run it off the UI thread.
-pub fn analyze(text: &str, key: &str) -> Result<Vec<Entry>> {
+/// Called on each client's import worker, never for previously saved PDFs.
+impl ParseResult {
+    pub fn with_openai(self, enabled: bool) -> Self {
+        self.enrich(enabled, |text| analyze(text, &settings::load()?))
+    }
+
+    fn enrich(mut self, enabled: bool, send: impl FnOnce(&str) -> Result<Vec<Entry>>) -> Self {
+        let text = std::mem::take(&mut self.masked_text);
+        if !enabled {
+            return self;
+        }
+        let result = if text.is_empty() {
+            Err(Error::Invalid(
+                "No usable text or statement too long for OpenAI.",
+            ))
+        } else {
+            send(&text)
+        };
+        let notice = match result {
+            Ok(entries) if entries.len() < self.statement.entries.len() => {
+                "Local draft · OpenAI found fewer rows than the local parser.".into()
+            }
+            Ok(entries) => {
+                let other = entries
+                    .iter()
+                    .filter(|e| e.category == Category::Other)
+                    .count();
+                self.statement.entries = entries;
+                // The local row-level warnings no longer apply. Keep any
+                // request to confirm the locally inferred statement period.
+                self.warnings
+                    .retain(|w| w == "Confirm the statement period.");
+                if other > 0 {
+                    format!("OpenAI · {other} in Other, including uncertain categories.")
+                } else {
+                    "Extracted and categorized by OpenAI.".into()
+                }
+            }
+            Err(error) => format!("Local draft · {error}"),
+        };
+        self.warnings.insert(0, notice);
+        self
+    }
+}
+
+fn analyze(text: &str, key: &str) -> Result<Vec<Entry>> {
     let key = key.trim();
     if key.is_empty() || !key.bytes().all(|c| c.is_ascii_graphic()) {
         return Err(Error::Invalid("Enter a valid OpenAI API key."));
     }
     if text.contains(key) {
         return Err(Error::Invalid(
-            "Remove the API key from the statement text. Enter it only in the key field.",
+            "An API key was detected in the statement. Nothing was sent.",
         ));
     }
     if text.trim().is_empty() || text.len() > MAX_BYTES {
         return Err(Error::Invalid(
-            "Review between 1 and 100,000 bytes of text.",
+            "No usable text or statement too long for OpenAI.",
         ));
     }
     if text.chars().any(|c| {
@@ -37,7 +81,7 @@ pub fn analyze(text: &str, key: &str) -> Result<Vec<Entry>> {
             || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
     }) {
         return Err(Error::Invalid(
-            "Text contains hidden controls. Remove them or continue offline.",
+            "Text contains hidden controls. Nothing was sent.",
         ));
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -253,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn preview_omits_identifiers_and_preserves_amounts_without_changing_local_rows() {
+    fn masked_text_omits_identifiers_and_preserves_amounts_without_changing_local_rows() {
         let draft = crate::parse(
             "DBS Savings Account SGD\nA Person\nAccount no: 123-456-987\n\
             Date of birth 03/04/1988\nPeriod 01/01/2026 - 31/01/2026\n\
@@ -273,7 +317,7 @@ mod tests {
             "1234567",
             "88889999",
         ] {
-            assert!(!draft.preview.contains(private), "{private}");
+            assert!(!draft.masked_text.contains(private), "{private}");
         }
         for visible in [
             "DBS",
@@ -283,7 +327,7 @@ mod tests {
             "-1,456.00",
             "[masked]",
         ] {
-            assert!(draft.preview.contains(visible), "{visible}");
+            assert!(draft.masked_text.contains(visible), "{visible}");
         }
         assert!(
             draft.statement.entries[0]
@@ -291,15 +335,46 @@ mod tests {
                 .contains("test@example.org")
         );
         assert!(
-            !serde_json::to_string(&draft.statement)
+            !serde_json::to_string(&draft)
                 .unwrap()
-                .contains("preview")
+                .contains("masked_text")
         );
-        assert!(crate::parse("", "empty.pdf", "id").preview.is_empty());
+        assert!(crate::parse("", "empty.pdf", "id").masked_text.is_empty());
     }
 
     #[test]
-    fn two_pass_import_only_sends_the_approved_text_then_its_descriptions() {
+    fn automatic_import_is_opt_in_and_preserves_local_rows_on_failure_or_omission() {
+        let local = crate::parse("2026-01-01 Books 42424242 -3.00", "private.pdf", "id");
+        let unused = |_: &str| panic!("offline imports must not contact OpenAI");
+        assert_eq!(
+            local.clone().enrich(false, unused).statement,
+            local.statement
+        );
+        assert!(
+            crate::parse("", "empty.pdf", "id")
+                .enrich(true, |_| panic!())
+                .warnings[0]
+                .starts_with("Local draft")
+        );
+        for result in [Err(INVALID), Ok(vec![])] {
+            let fallback = local.clone().enrich(true, |_| result);
+            assert_eq!(fallback.statement, local.statement);
+            assert!(fallback.warnings[0].starts_with("Local draft"));
+        }
+        let enhanced = local.enrich(true, |text| {
+            assert!(text.contains("Books [masked]"));
+            assert!(!text.contains("private.pdf"));
+            let mut row = Entry::new("2026-01-01".into(), "Books".into(), -300);
+            row.category = Category::Shopping;
+            Ok(vec![row])
+        });
+        assert_eq!(enhanced.statement.entries[0].category, Category::Shopping);
+        assert_eq!(enhanced.statement.id, "id");
+        assert!(enhanced.masked_text.is_empty());
+    }
+
+    #[test]
+    fn two_pass_import_only_sends_the_masked_text_then_its_descriptions() {
         let approved = "2026-01-04 Books -10.03\n2026-01-05 Books -10.03";
         let mut calls = Vec::new();
         let entries = run(approved, |endpoint, request| {

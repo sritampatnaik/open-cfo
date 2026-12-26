@@ -7,10 +7,9 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
-
-mod openai;
 
 pub enum Decision {
     None,
@@ -21,7 +20,6 @@ pub enum Decision {
 
 struct Draft {
     statement: Statement,
-    preview: String,
     // Keep incomplete keystrokes, e.g. "-" or "9.", separate from the validated amount.
     amounts: Vec<String>,
     warnings: Vec<String>,
@@ -39,7 +37,6 @@ impl Draft {
             .collect();
         Self {
             statement,
-            preview: String::new(),
             amounts,
             warnings,
             included: true,
@@ -88,8 +85,9 @@ pub struct Review {
     editing: Option<usize>,
     reveal_row: Option<usize>,
     confirm_remove: bool,
-    api_key: String,
-    ai_review: Option<openai::Review>,
+    automatic: bool,
+    // Dropping the import screen cancels any files still being read or queued.
+    _lifetime: Arc<()>,
 }
 
 impl Review {
@@ -111,14 +109,15 @@ impl Review {
             editing: Some(index),
             reveal_row: row,
             confirm_remove: false,
-            api_key: String::new(),
-            ai_review: None,
+            automatic: false,
+            _lifetime: Arc::new(()),
         }
     }
 
     pub fn scan(
         paths: Vec<PathBuf>,
         known: &[Statement],
+        automatic: bool,
         ctx: egui::Context,
     ) -> std::io::Result<Self> {
         let mut seen: HashSet<_> = known.iter().map(|s| s.id.clone()).collect();
@@ -130,10 +129,15 @@ impl Review {
             })
             .collect();
         let (tx, rx) = mpsc::channel();
+        let lifetime = Arc::new(());
+        let active = Arc::downgrade(&lifetime);
         thread::Builder::new()
             .name("statement-reader".into())
             .spawn(move || {
                 for path in paths {
+                    if active.upgrade().is_none() {
+                        break;
+                    }
                     let result = read_pdf(&path).and_then(|bytes| {
                         if seen.contains(&digest(&bytes)) {
                             return Err(Error::Invalid(
@@ -142,7 +146,7 @@ impl Review {
                         }
                         let result = parse_pdf(&bytes, &filename(&path))?;
                         seen.insert(result.statement.id.clone());
-                        Ok(result)
+                        Ok(result.with_openai(automatic && active.upgrade().is_some()))
                     });
                     if tx.send(result).is_err() {
                         break; // Review was cancelled.
@@ -158,8 +162,8 @@ impl Review {
             editing: None,
             reveal_row: None,
             confirm_remove: false,
-            api_key: String::new(),
-            ai_review: None,
+            automatic,
+            _lifetime: lifetime,
         })
     }
 
@@ -169,7 +173,6 @@ impl Review {
             let status = match results.try_recv() {
                 Ok(Ok(parsed)) => {
                     let mut draft = Draft::new(parsed.statement, parsed.warnings);
-                    draft.preview = parsed.preview;
                     let previous = self.items[..self.processed]
                         .iter()
                         .filter_map(Item::pending);
@@ -190,31 +193,6 @@ impl Review {
 
     pub fn show(&mut self, ui: &mut Ui, known: &[Statement]) -> Decision {
         self.poll(known);
-        // While a single statement is under review, neither the selection nor
-        // the original draft can change underneath the background request.
-        if let Some(review) = &mut self.ai_review {
-            let Status::Ready(original) = &mut self.items[self.selected].status else {
-                unreachable!("AI review requires an unsaved draft");
-            };
-            match review.show(ui, original, &mut self.api_key) {
-                openai::Action::Stay => {}
-                openai::Action::Discard => self.ai_review = None,
-                openai::Action::Accept(mut draft) => {
-                    self.ai_review = None;
-                    draft.included = original.included;
-                    draft.preview = std::mem::take(&mut original.preview);
-                    let others = self
-                        .items
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| *i != self.selected)
-                        .filter_map(|(_, item)| item.pending());
-                    draft.check_duplicate(known.iter().chain(others));
-                    self.items[self.selected].status = Status::Ready(draft);
-                }
-            }
-            return Decision::None;
-        }
         if self.editing.is_none() {
             style::sidebar(ui, |ui| {
                 style::caption(ui, "Import queue");
@@ -300,7 +278,11 @@ impl Review {
                         Status::Waiting => {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                ui.weak("Reading PDFs on this device…");
+                                ui.weak(if self.automatic {
+                                    "Extracting with OpenAI…"
+                                } else {
+                                    "Reading PDFs on this device…"
+                                });
                             });
                         }
                         Status::Failed(error) => {
@@ -340,17 +322,6 @@ impl Review {
                             .clicked()
                         {
                             self.confirm_remove = true;
-                        }
-                    } else if let Status::Ready(draft) = &self.items[self.selected].status {
-                        if ui
-                            .add_enabled(
-                                !draft.preview.is_empty(),
-                                egui::Button::new("Review with OpenAI…"),
-                            )
-                            .on_disabled_hover_text("No usable text or statement too long.")
-                            .clicked()
-                        {
-                            self.ai_review = Some(openai::Review::default());
                         }
                     } else {
                         ui.weak("Only checked PDFs will be imported.");

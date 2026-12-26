@@ -5,7 +5,6 @@ private struct Draft: Identifiable {
     let id = UUID()
     let url: URL
     var statement: Statement?
-    var preview = ""
     var warnings: [String] = []
     var error: String?
     var included = true
@@ -30,11 +29,11 @@ struct ImportSheet: View {
     @State private var processed = 0
     @State private var saving = false
     @State private var reader = PDFReader()
-    @State private var apiKey = ""
-    @State private var aiReview: Draft?
+    @State private var automatic = false
 
     init(library: Library, urls: [URL]) {
         self.library = library
+        _automatic = State(initialValue: library.openAIMode == .enabled)
         let items = urls.map { Draft(url: $0) }
         _drafts = State(initialValue: items)
         _selection = State(initialValue: items.first?.id)
@@ -47,14 +46,6 @@ struct ImportSheet: View {
                 LedgerMark().frame(width: 23, height: 23)
                 Text("Review statements").font(.system(size: 22))
                 Spacer()
-                if let draft = drafts.first(where: { $0.id == selection }),
-                   draft.statement != nil, !draft.saved {
-                    Button("Review with OpenAI…", systemImage: "sparkles") { aiReview = draft }
-                        .buttonStyle(CapsuleAction())
-                        .disabled(saving || draft.preview.isEmpty)
-                        .help(draft.preview.isEmpty ? "No usable text or statement too long." :
-                                "Review the masked text before anything leaves this Mac.")
-                }
                 if processed < drafts.count {
                     ProgressView(value: Double(processed), total: Double(drafts.count)).frame(width: 110)
                     Text("\(processed) of \(drafts.count)")
@@ -92,7 +83,7 @@ struct ImportSheet: View {
             }.disabled(saving)
             Divider()
             HStack {
-                Label("Check every selected PDF against its rows before importing.", systemImage: "lock")
+                Label("Import saves all selected statements to this Mac.", systemImage: "internaldrive")
                     .foregroundStyle(.secondary).font(.callout)
                 Spacer()
                 Button(drafts.contains(where: \.saved) ? "Done" : "Cancel") { dismiss() }
@@ -108,25 +99,6 @@ struct ImportSheet: View {
         .frame(minWidth: 832, idealWidth: 940, minHeight: 520, idealHeight: 610)
         .interactiveDismissDisabled()
         .task { await scan() }
-        .sheet(item: $aiReview) { draft in
-            if let original = draft.statement, let index = drafts.firstIndex(where: { $0.id == draft.id }) {
-                OpenAIReview(original: original, preview: $drafts[index].preview, apiKey: $apiKey) {
-                    try await reader.original(draft.url, matching: original.id)
-                } apply: { proposal in
-                    apply(proposal, at: index)
-                }
-            }
-        }
-    }
-
-    private func apply(_ proposal: Statement, at index: Int) {
-        drafts[index].statement = proposal
-        drafts[index].warnings = ["OpenAI draft. Verify dates, signs, missing rows and transfers against the PDF."]
-        let others = library.statements + drafts.compactMap(\.statement).filter { $0.id != proposal.id }
-        if let match = others.first(where: { (try? proposal.resembles($0)) == true }) {
-            drafts[index].warnings.insert("Possible duplicate of \(match.filename). Unchecked.", at: 0)
-            drafts[index].included = false
-        }
     }
 
     @ViewBuilder private func detail(_ index: Int) -> some View {
@@ -141,7 +113,7 @@ struct ImportSheet: View {
                 try await reader.original(draft.url, matching: statement.wrappedValue.id)
             }
         } else {
-            ProgressView("Reading on this Mac…")
+            ProgressView(automatic ? "Extracting with OpenAI…" : "Reading on this Mac…")
         }
     }
 
@@ -151,10 +123,10 @@ struct ImportSheet: View {
         for index in drafts.indices {
             if Task.isCancelled { return }
             do {
-                let result = try await reader.extract(drafts[index].url, excluding: seen)
+                automatic = automatic && library.openAIMode == .enabled
+                let result = try await reader.extract(drafts[index].url, excluding: seen, automatic: automatic)
                 seen.insert(result.statement.id)
                 drafts[index].statement = result.statement
-                drafts[index].preview = result.preview
                 drafts[index].warnings = result.warnings
                 if let match = try known[result.statement.month]?.first(where: result.statement.resembles) {
                     drafts[index].warnings.insert("Possible duplicate of \(match.filename). Unchecked to avoid double counting.", at: 0)

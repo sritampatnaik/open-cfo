@@ -4,6 +4,7 @@ mod dashboard;
 mod overview;
 mod portfolio;
 mod review;
+mod settings;
 mod style;
 
 use dashboard::{Action, Dashboard};
@@ -57,6 +58,7 @@ struct Workspace {
     statements: Vec<Statement>,
     dashboard: Dashboard,
     review: Option<Review>,
+    settings: Option<settings::Settings>,
     error: Option<String>,
 }
 
@@ -71,6 +73,7 @@ impl Workspace {
             statements,
             dashboard,
             review: None,
+            settings: None,
             error: None,
         })
     }
@@ -87,6 +90,12 @@ impl Workspace {
             if dismissed {
                 self.error = None;
             }
+        }
+        if let Some(settings) = &mut self.settings {
+            if settings.show(ui, &self.store) {
+                self.settings = None;
+            }
+            return;
         }
         let result = if let Some(review) = &mut self.review {
             match review.show(ui, &self.statements) {
@@ -134,11 +143,20 @@ impl Workspace {
                 .add_filter("PDF", &["pdf"])
         };
         match action {
+            Action::Settings => {
+                self.settings = Some(settings::Settings::new(self.store.openai_mode()?))
+            }
             Action::Import => {
                 if let Some(paths) = dialog().set_title("Import bank statements").pick_files()
                     && !paths.is_empty()
                 {
-                    self.review = Some(Review::scan(paths, &self.statements, ctx.clone())?);
+                    let automatic = self.store.openai_mode()? == open_cfo_core::ai::Mode::Enabled;
+                    self.review = Some(Review::scan(
+                        paths,
+                        &self.statements,
+                        automatic,
+                        ctx.clone(),
+                    )?);
                 }
             }
             Action::Edit(index, row) => {

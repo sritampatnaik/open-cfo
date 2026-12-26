@@ -1,4 +1,4 @@
-use crate::{Error, Result, Statement, digest};
+use crate::{Error, Result, Statement, ai, digest};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{fs, path::Path};
 
@@ -33,9 +33,44 @@ impl Store {
                  digest BLOB NOT NULL PRIMARY KEY,
                  ledger BLOB NOT NULL,
                  document BLOB NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS openai_import (
+                 id INTEGER PRIMARY KEY CHECK(id = 1),
+                 enabled INTEGER NOT NULL CHECK(enabled IN (0, 1))
              );",
         )?;
         Ok(Self(connection))
+    }
+
+    // Only opt-in state lives in SQLite. A new library is offline even if a
+    // previous installation left an entry in the OS credential store.
+    pub fn openai_mode(&self) -> Result<ai::Mode> {
+        let enabled: Option<bool> = self
+            .0
+            .query_row(
+                "SELECT enabled FROM openai_import WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(match enabled {
+            None => ai::Mode::Off,
+            Some(true) => ai::Mode::Enabled,
+            Some(false) => ai::Mode::Paused,
+        })
+    }
+
+    pub(crate) fn set_openai_mode(&self, mode: ai::Mode) -> Result<()> {
+        match mode {
+            ai::Mode::Off => self
+                .0
+                .execute("DELETE FROM openai_import WHERE id = 1", [])?,
+            _ => self.0.execute(
+                "INSERT OR REPLACE INTO openai_import (id, enabled) VALUES (1, ?)",
+                [mode == ai::Mode::Enabled],
+            )?,
+        };
+        Ok(())
     }
 
     pub fn all(&self) -> Result<Vec<Statement>> {

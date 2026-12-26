@@ -101,38 +101,39 @@ rows, foreign amounts and scans can produce wrong or missing transactions.
 postings in regenerated statements are flagged and unchecked by default.
 Overlapping periods are not automatically reconciled.
 
-### Optional OpenAI review
+### Optional automatic OpenAI imports
 
-Normal import and categorization use local rules and need no key or internet.
-For a second pass, select an unsaved PDF in the import queue and choose
-**Review with OpenAI…**. This is optional **for each file**, even in a batch.
+Imports run offline by default. To use OpenAI, open **Settings** in the sidebar
+(⌘, on Mac), enter your own [API key](https://platform.openai.com/api-keys)
+and click **Save & enable** once. The key is stored in macOS Keychain, Windows
+Credential Manager or an unlocked Linux Secret Service keyring, not in SQLite.
+Saving checks the key's format; the first eligible import checks API access.
+API usage is billed to your OpenAI account.
 
-1. Inspect the editable text. Open CFO constructs a short header and selects
-   candidate lines from locally extracted text. It filters common personal
-   fields and masks patterns such as long numbers and email addresses. It can
-   miss identifiers or omit rows. Remove names and anything else you don't
-   want to send. No preview is offered for empty or oversized text (100 KB).
-2. Enter your own [OpenAI API key](https://platform.openai.com/api-keys) in the
-   password field. It stays in memory for this import batch, not in the ledger
-   or preferences. Check the approval box, then choose **Send to OpenAI**.
-   Edits reset approval. API usage is billed to your OpenAI account.
-3. Compare the returned rows with the PDF. Choose **Keep original draft** to
-   discard the suggestions, or **Use this draft** to replace this file's
-   draft. Check the statement period, amounts, signs, categories and any
-   missing rows before clicking **Import**. A Transfer suggestion is not a
-   verified match to another account.
+**Selecting or dropping new PDFs starts processing immediately**, before the
+batch **Import** button saves the results. There is no per-file approval.
+Choose **Pause** before selecting files you want to keep entirely offline.
+**Resume** reuses your saved key. **Remove key** disables automatic processing
+and deletes the local credential without revoking it at OpenAI. Changes apply
+to future imports; canceling cannot recall a request already sent. Existing
+statements aren't reprocessed.
 
-The Rust core sends the approved text (potentially including banks, balances,
+Open CFO constructs a short header and selects candidate lines from locally
+extracted text. It filters common personal fields and masks patterns such as
+long numbers and email addresses. **Masking can miss personal details.**
+The Rust core sends this text (potentially including banks, balances,
 merchants, dates and amounts) directly to the OpenAI Responses API over HTTPS
 for extraction with GPT‑6.2 Sol (`store: false`). The [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)
 then receives only verified description snippets in batches of up to 100.
-GPT‑6 Luna selects from the app's categories. **Review Other** includes
+GPT‑6 Luna selects from the app's categories. **Other** includes
 refusals and choices below 0.75 confidence, a review heuristic, not an
 accuracy guarantee. Confirm that transfers really are internal before saving.
 The app never attaches the PDF, filename, local IDs or other statements.
 Decisions uses no prompt cache breakpoints and has no `store` parameter.
 [OpenAI's API data retention policies](https://developers.openai.com/api/docs/guides/your-data)
-still apply. If a request fails, the original draft remains available.
+still apply. If secure storage or the API is unavailable, the text is empty or
+over 100 KB, or OpenAI returns fewer rows than the local parser, the app keeps
+the local draft with an explanation. Check the results before saving the batch.
 
 ## Storage and tests
 
@@ -143,12 +144,21 @@ Imported PDFs, transactions and Net Worth balances stay in one SQLite database:
 - macOS: `~/Library/Application Support/OpenCFO/ledger.sqlite` (existing libraries open without conversion)
 
 The database is not separately encrypted; use disk encryption and check your backup settings.
-External processing is optional: choose **Send to OpenAI** for a statement
-or refresh one US stock with Finnhub.
+OpenAI imports and Finnhub quotes are separate, optional services. Enabling
+automatic imports does not enable stock lookups or send your Net Worth data.
+
+Deleting the app doesn't remove the database or saved credentials. Before
+uninstalling, remove the OpenAI key in **Settings** and the Finnhub key in
+**Net Worth → US prices** (**Finnhub quotes** on Windows/Linux). Then quit the
+app and remove the OpenCFO data directory above, including SQLite sidecar files.
+
 Automated tests use synthetic responses and don't require a real API key.
 
 ```sh
 cargo test --workspace --locked
+
+# Optional: exercise an unlocked OS credential store with an isolated synthetic key.
+cargo test --locked -p open-cfo-core os_credential_round_trip_and_restart -- --ignored
 
 # Additional macOS integration tests. Rebuild the static library before SwiftPM.
 cargo build --locked -p open-cfo-core

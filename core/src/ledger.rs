@@ -309,8 +309,9 @@ impl Statement {
 pub struct ParseResult {
     pub statement: Statement,
     pub warnings: Vec<String>,
-    /// Editable import-only text. Never serialized as part of the saved Statement.
-    pub preview: String,
+    /// Import only: never exposed to a client or saved with a statement.
+    #[serde(skip)]
+    pub(crate) masked_text: String,
 }
 
 pub fn months(statements: &[Statement]) -> Vec<String> {

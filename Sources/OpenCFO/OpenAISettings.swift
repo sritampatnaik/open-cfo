@@ -7,6 +7,7 @@ struct OpenAISettings: View {
     @State private var busy = false
     @State private var error: String?
     @State private var confirmRemoval = false
+    @FocusState private var keyFocused: Bool
 
     private var enabled: Bool { library.openAIMode == .enabled }
     private var configured: Bool { library.openAIMode != .off }
@@ -31,6 +32,7 @@ struct OpenAISettings: View {
                 }
                 SecureField(configured ? "Enter a replacement key" : "sk-…", text: $key)
                     .textFieldStyle(.roundedBorder).accessibilityLabel("OpenAI API key")
+                    .focused($keyFocused)
                 Label(configured ? "Key saved in macOS Keychain" : "Stored securely in macOS Keychain",
                       systemImage: "lock").foregroundStyle(.secondary).font(.callout)
                 if let error { Text(error).foregroundStyle(Color.outgoing) }
@@ -46,7 +48,7 @@ struct OpenAISettings: View {
                             .buttonStyle(CapsuleAction())
                     }
                     Button(configured ? "Replace & enable" : "Save & enable") { update(.save(key)) }
-                        .buttonStyle(CapsuleAction(prominent: true))
+                        .buttonStyle(CapsuleAction(prominent: true, disabledOpacity: 0.68))
                         .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -55,8 +57,9 @@ struct OpenAISettings: View {
                 .font(.callout).foregroundStyle(.secondary)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(26).frame(width: 510)
+        .padding(26).padding(.bottom, 6).frame(width: 510)
         .background(Color.sidebar).foregroundStyle(Color.ink).tint(Color.action)
+        .defaultFocus($keyFocused, true)
         .onDisappear { key = ""; error = nil }
         .alert("Remove the OpenAI key from this Mac?", isPresented: $confirmRemoval) {
             Button("Cancel", role: .cancel) {}

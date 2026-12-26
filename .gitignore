@@ -1,5 +1,6 @@
 .build/
 /target/
+/site/downloads/
 .swiftpm/
 DerivedData/
 xcuserdata/

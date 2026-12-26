@@ -1,3 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30" fill="#dc4820">
-  <path d="M0 6 7 2v22l-7 4zm10 0 10-4v22l-10 4zm13 0 7-4v22l-7 4z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 88">
+  <defs>
+    <linearGradient id="tile" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#e0e5f4"/>
+    </linearGradient>
+    <linearGradient id="blue" x2=".5" y2="1">
+      <stop stop-color="#516ae1"/>
+      <stop offset="1" stop-color="#18245f"/>
+    </linearGradient>
+  </defs>
+  <rect width="88" height="88" rx="20" fill="url(#tile)"/>
+  <g fill="url(#blue)">
+    <rect x="17" y="42" width="15" height="25" rx="4"/>
+    <rect x="37" y="30" width="15" height="37" rx="4"/>
+    <rect x="57" y="18" width="15" height="49" rx="4"/>
+  </g>
 </svg>

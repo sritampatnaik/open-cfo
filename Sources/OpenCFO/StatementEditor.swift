@@ -7,6 +7,7 @@ struct StatementEditor: View {
     let warnings: [String]
     let document: () async throws -> Data
     @State private var showingPDF = false
+    @State private var monthError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -27,11 +28,15 @@ struct StatementEditor: View {
                 field("Currency", text: $statement.currency).frame(width: 80)
                     .onChange(of: statement.currency) { _, code in statement.currency = code.uppercased() }
             }
-            HStack {
-                field("From", text: $statement.start, hint: "YYYY-MM-DD")
-                field("Through", text: $statement.end, hint: "YYYY-MM-DD")
-                Spacer()
-                Text(monthLabel(statement.month)).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Text("Statement month").foregroundStyle(.secondary)
+                StatementMonthPicker(month: Binding(get: { statement.month }, set: { month in
+                    do {
+                        try statement.assignMonth(month)
+                        monthError = nil
+                    } catch { monthError = error.localizedDescription }
+                }))
+                if let monthError { Text(monthError).foregroundStyle(Color.outgoing) }
             }
             if !warnings.isEmpty {
                 Label(warnings.joined(separator: " "), systemImage: "exclamationmark.triangle")
@@ -64,10 +69,10 @@ struct StatementEditor: View {
         .sheet(isPresented: $showingPDF) { DocumentSheet(load: document) }
     }
 
-    private func field(_ label: String, text: Binding<String>, hint: String? = nil) -> some View {
+    private func field(_ label: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading) {
             Text(label).foregroundStyle(.secondary)
-            TextField(hint ?? label, text: text)
+            TextField(label, text: text)
         }
     }
 }
@@ -88,9 +93,7 @@ private struct EditableEntry: View {
         HStack {
             TextField("Date", text: $entry.date).frame(width: 94)
             TextField("Description", text: $entry.detail)
-            Picker("Category", selection: $entry.category) {
-                ForEach(Category.allCases, id: \.self) { Text($0.rawValue) }
-            }.labelsHidden().frame(width: 126)
+            CategoryPicker(selection: $entry.category).frame(width: 154)
             TextField("±0.00", text: $amount)
                 .multilineTextAlignment(.trailing).monospacedDigit().frame(width: 96)
                 .onChange(of: amount) { _, text in

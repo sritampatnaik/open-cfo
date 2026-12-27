@@ -30,68 +30,86 @@ struct WorkspaceSidebar: View {
                 Text("Open CFO").font(.system(size: 17, weight: .medium)).tracking(-0.3)
             }.padding(.leading, 7).padding(.vertical, 8)
             searchField.padding(.vertical, 14)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    ForEach(LedgerPage.allCases, id: \.self) { page in
-                        SidebarItem(title: page.rawValue, symbol: page.symbol,
-                                    selected: library.page == page && library.category == nil) {
-                            focus.wrappedValue = false
-                            library.navigate(page)
-                        }
-                    }
-                    if !library.months.isEmpty && library.page != .netWorth {
-                        heading("Months", expanded: $monthsExpanded)
-                        if monthsExpanded {
-                            ForEach(library.months, id: \.self) { month in
-                                SidebarItem(title: monthLabel(month), symbol: "calendar",
-                                            selected: library.month == month) {
-                                    library.select(month)
-                                }
-                            }
-                        }
-                    }
-                    if !categories.isEmpty && library.page != .netWorth {
-                        heading("Categories", expanded: $categoriesExpanded)
-                        if categoriesExpanded {
-                            ForEach(categories, id: \.self) { category in
-                                SidebarItem(title: category.rawValue, symbol: "circle.fill",
-                                            tint: category.tint, selected: library.category == category) {
-                                    library.navigate(.transactions, category: library.category == category ? nil : category)
-                                }
-                            }
-                        }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    navigation
+                }
+                .scrollIndicators(.never)
+                .clipped()
+                .onChange(of: library.category) { _, category in
+                    if let category, categoriesExpanded {
+                        proxy.scrollTo(category)
                     }
                 }
-            }.scrollIndicators(.never)
-            Button {
-                library.settingsTab = .openAI
-                openSettings()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "gearshape").frame(width: 18)
-                    Text("Settings")
-                    Spacer()
-                    if library.openAIMode == .enabled {
-                        Text("AI on").font(.caption).foregroundStyle(Color.incoming)
-                    }
-                }
-                .padding(.horizontal, 10).frame(height: 32)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).foregroundStyle(Color.muted).help("Settings (⌘,)")
-            HStack {
-                Label("On this Mac", systemImage: "lock").font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                if library.page != .netWorth {
-                    HStack(spacing: 0) {
-                        stepper("Previous month", offset: 1, symbol: "chevron.left")
-                        stepper("Next month", offset: -1, symbol: "chevron.right")
-                    }.padding(3).background(Color.surface, in: Capsule())
-                }
-            }.padding(.horizontal, 6).padding(.vertical, 12)
+            Color.rule.frame(height: 1).padding(.vertical, 6)
+            footer
         }
         .padding(.horizontal, 14)
         .foregroundStyle(Color.ink)
+    }
+
+    private var navigation: some View {
+        LazyVStack(alignment: .leading, spacing: 1) {
+            ForEach(LedgerPage.allCases, id: \.self) { page in
+                SidebarItem(title: page.rawValue, symbol: page.symbol,
+                            selected: library.page == page && library.category == nil) {
+                    focus.wrappedValue = false
+                    library.navigate(page)
+                }
+            }
+            if !library.months.isEmpty && library.page != .netWorth {
+                heading("Months", expanded: $monthsExpanded)
+                if monthsExpanded {
+                    ForEach(library.months, id: \.self) { month in
+                        SidebarItem(title: monthLabel(month), symbol: "calendar",
+                                    selected: library.month == month) {
+                            library.select(month)
+                        }
+                    }
+                }
+            }
+            if !categories.isEmpty && library.page != .netWorth {
+                heading("Categories", expanded: $categoriesExpanded)
+                if categoriesExpanded {
+                    ForEach(categories, id: \.self) { category in
+                        SidebarItem(title: category.rawValue, symbol: category.symbol,
+                                    selected: library.category == category) {
+                            library.navigate(.transactions, category: library.category == category ? nil : category)
+                        }.id(category)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        Button {
+            library.settingsTab = .openAI
+            openSettings()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "gearshape").frame(width: 18)
+                Text("Settings")
+                Spacer()
+                if library.openAIMode == .enabled {
+                    Text("AI on").font(.caption).foregroundStyle(Color.incoming)
+                }
+            }
+            .padding(.horizontal, 10).frame(height: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(Color.muted).help("Settings (⌘,)")
+        HStack {
+            Label("On this Mac", systemImage: "lock").font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            if library.page != .netWorth {
+                HStack(spacing: 0) {
+                    stepper("Previous month", offset: 1, symbol: "chevron.left")
+                    stepper("Next month", offset: -1, symbol: "chevron.right")
+                }.padding(3).background(Color.surface, in: Capsule())
+            }
+        }.padding(.horizontal, 6).padding(.vertical, 12)
     }
 
     private var searchField: some View {
@@ -150,7 +168,6 @@ struct WorkspaceSidebar: View {
 private struct SidebarItem: View {
     let title: String
     let symbol: String
-    var tint: Color?
     let selected: Bool
     let action: () -> Void
     @State private var hovered = false
@@ -158,8 +175,8 @@ private struct SidebarItem: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: tint == nil ? 13 : 8))
-                    .foregroundStyle(tint ?? (selected ? Color.ink : .muted)).frame(width: 18)
+                Image(systemName: symbol).font(.system(size: 13))
+                    .foregroundStyle(selected ? Color.ink : .muted).frame(width: 18)
                 Text(title).lineLimit(1).fontWeight(selected ? .medium : .regular)
                     .foregroundStyle(selected ? Color.ink : .muted)
                 Spacer()

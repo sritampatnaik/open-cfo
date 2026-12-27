@@ -4,12 +4,15 @@ import SwiftUI
 private struct Draft: Identifiable {
     let id = UUID()
     let url: URL
+    var preview: (id: String, hint: MonthHint)?
+    var month = ""
     var statement: Statement?
     var warnings: [String] = []
     var error: String?
     var included = true
     var saved = false
 
+    var ready: Bool { preview != nil && !month.isEmpty && error == nil }
     var pending: Bool { included && !saved && statement != nil }
     var status: String {
         if saved { return "Imported" }
@@ -22,17 +25,22 @@ private struct Draft: Identifiable {
 }
 
 struct ImportSheet: View {
+    private enum Stage { case months, review }
+
     let library: Library
     @Environment(\.dismiss) private var dismiss
+    @State private var stage = Stage.months
     @State private var drafts: [Draft]
+    @State private var previewing: Draft?
     @State private var selection: UUID?
     @State private var processed = 0
     @State private var saving = false
-    @State private var reader = PDFReader()
+    @State private var reader: PDFReader
     @State private var automatic = false
 
     init(library: Library, urls: [URL]) {
         self.library = library
+        _reader = State(initialValue: PDFReader { await library.automaticImportsEnabled() })
         _automatic = State(initialValue: library.openAIMode == .enabled)
         let items = urls.map { Draft(url: $0) }
         _drafts = State(initialValue: items)
@@ -40,21 +48,99 @@ struct ImportSheet: View {
     }
 
     var body: some View {
-        let pending = drafts.filter(\.pending)
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 12) {
                 LedgerMark().frame(width: 23, height: 23)
-                Text("Review statements").font(.system(size: 22))
+                Text(stage == .months ? "Assign statement months" : "Review statements")
+                    .font(.system(size: 22)).tracking(-0.4)
                 Spacer()
                 if processed < drafts.count {
                     ProgressView(value: Double(processed), total: Double(drafts.count)).frame(width: 110)
-                    Text("\(processed) of \(drafts.count)")
+                    Text("\(processed) of \(drafts.count)").monospacedDigit()
                 } else if saving {
                     ProgressView().controlSize(.small)
-                } else {
+                } else if stage == .review {
                     Text("\(drafts.count) \(drafts.count == 1 ? "file" : "files") · \(drafts.filter { !$0.included }.count) skipped")
                 }
-            }.padding()
+                Text(stage == .months ? "Step 1 of 2" : "Step 2 of 2")
+                    .font(.callout.weight(.medium)).foregroundStyle(Color.muted)
+                    .padding(.horizontal, 10).padding(.vertical, 5).background(Color.highlight, in: Capsule())
+            }.padding(20)
+            if stage == .months {
+                assignments
+            } else {
+                review
+            }
+        }
+        .background(Color.paper).tint(Color.action)
+        .frame(minWidth: stage == .months ? 720 : 850, idealWidth: stage == .months ? 760 : 940,
+               minHeight: stage == .months ? nil : 520, idealHeight: stage == .months ? nil : 610)
+        .interactiveDismissDisabled()
+        .task(id: stage) { await scan() }
+        .sheet(item: $previewing) { draft in
+            if let preview = draft.preview {
+                DocumentSheet { try await reader.original(draft.url, matching: preview.id) }
+            }
+        }
+    }
+
+    private var assignments: some View {
+        let selected = drafts.filter(\.included)
+        let ready = processed == drafts.count && !selected.isEmpty && selected.allSatisfy(\.ready)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Check the month for each PDF. Next extracts transactions only from the files you include.")
+                .foregroundStyle(Color.muted).padding(.bottom, 18)
+            VStack(spacing: 0) {
+                HStack(spacing: 14) {
+                    Text("PDF").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Month source").frame(width: 168, alignment: .leading)
+                    Text("Statement month").frame(width: 188, alignment: .leading)
+                }
+                .font(.callout.weight(.medium)).foregroundStyle(Color.muted)
+                .padding(.leading, 46).padding(.trailing, 16).frame(height: 34)
+                .background(Color.sidebar)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach($drafts) { $draft in
+                            Color.rule.frame(height: 1)
+                            MonthAssignmentRow(draft: $draft) { previewing = draft }
+                        }
+                    }
+                }
+                .frame(height: CGFloat(min(6, drafts.count)) * 65)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12)).paperCard()
+            HStack(spacing: 10) {
+                CountBadge(count: selected.count, tint: .action)
+                Text("selected")
+                if processed < drafts.count {
+                    Text("· Checking months…")
+                } else if !selected.isEmpty && !ready {
+                    Text("· Choose a month for each selected PDF").foregroundStyle(Color.action)
+                } else if drafts.allSatisfy({ $0.error != nil }) {
+                    Text("· No new PDFs to import")
+                } else if selected.isEmpty {
+                    Text("· Include a PDF to continue")
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(CapsuleAction()).keyboardShortcut(.cancelAction)
+                Button("Next") {
+                    guard ready else { return }
+                    drafts = selected
+                    selection = selected.first?.id
+                    processed = 0
+                    stage = .review
+                }
+                .buttonStyle(CapsuleAction(prominent: true))
+                .keyboardShortcut(.defaultAction).disabled(!ready)
+            }
+            .font(.callout).foregroundStyle(Color.muted).padding(.top, 18)
+        }.padding(.horizontal, 20).padding(.bottom, 20)
+    }
+
+    private var review: some View {
+        let pending = drafts.filter(\.pending)
+        return VStack(spacing: 0) {
             Divider()
             HStack(spacing: 0) {
                 List($drafts, selection: $selection) { $draft in
@@ -95,10 +181,6 @@ struct ImportSheet: View {
                               pending.contains { $0.statement?.validationError != nil })
             }.padding().disabled(saving)
         }
-        .background(Color.paper).tint(Color.action)
-        .frame(minWidth: 832, idealWidth: 940, minHeight: 520, idealHeight: 610)
-        .interactiveDismissDisabled()
-        .task { await scan() }
     }
 
     @ViewBuilder private func detail(_ index: Int) -> some View {
@@ -118,22 +200,39 @@ struct ImportSheet: View {
     }
 
     private func scan() async {
-        var known = Dictionary(grouping: library.statements, by: \.month)
+        // If the sheet reappears, don't repeat completed requests or reset edits.
+        let completed = drafts.prefix(processed)
+        var known = Dictionary(grouping: library.statements + completed.compactMap(\.statement), by: \.month)
         var seen = Set(library.statements.map(\.id))
-        for index in drafts.indices {
+        seen.formUnion(completed.compactMap { $0.preview?.id })
+        for index in drafts.indices.dropFirst(processed) {
             if Task.isCancelled { return }
             do {
                 automatic = automatic && library.openAIMode == .enabled
-                let result = try await reader.extract(drafts[index].url, excluding: seen, automatic: automatic)
-                seen.insert(result.statement.id)
-                drafts[index].statement = result.statement
-                drafts[index].warnings = result.warnings
-                if let match = try known[result.statement.month]?.first(where: result.statement.resembles) {
-                    drafts[index].warnings.insert("Possible duplicate of \(match.filename). Unchecked to avoid double counting.", at: 0)
-                    drafts[index].included = false
+                let draft = drafts[index]
+                switch stage {
+                case .months:
+                    let preview = try await reader.preview(draft.url, excluding: seen, automatic: automatic)
+                    try Task.checkCancellation()
+                    seen.insert(preview.id)
+                    drafts[index].preview = preview
+                    drafts[index].month = preview.hint.month
+                case .review:
+                    guard draft.included, draft.ready, let preview = draft.preview else { return }
+                    let result = try await reader.extract(draft.url, excluding: seen, automatic: automatic,
+                                                          month: draft.month, matching: preview.id)
+                    try Task.checkCancellation()
+                    seen.insert(result.statement.id)
+                    drafts[index].statement = result.statement
+                    drafts[index].warnings = result.warnings
+                    if let match = try known[result.statement.month]?.first(where: result.statement.resembles) {
+                        drafts[index].warnings.insert("Possible duplicate of \(match.filename). Unchecked to avoid double counting.", at: 0)
+                        drafts[index].included = false
+                    }
+                    known[result.statement.month, default: []].append(result.statement)
                 }
-                known[result.statement.month, default: []].append(result.statement)
             } catch {
+                if Task.isCancelled { return }
                 drafts[index].error = error.localizedDescription
                 drafts[index].included = false
             }
@@ -166,5 +265,42 @@ struct ImportSheet: View {
             library.select(latest.month)
         }
         if !failed { dismiss() }
+    }
+}
+
+private struct MonthAssignmentRow: View {
+    @Binding var draft: Draft
+    let viewPDF: () -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Toggle("Include \(draft.url.lastPathComponent)", isOn: $draft.included)
+                .toggleStyle(.checkbox).labelsHidden().disabled(draft.preview == nil)
+            VStack(alignment: .leading, spacing: 4) {
+                Button(action: viewPDF) {
+                    Label(draft.url.lastPathComponent, systemImage: "doc.text")
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                .buttonStyle(.link).foregroundStyle(Color.action).disabled(draft.preview == nil)
+                .help("View \(draft.url.lastPathComponent)")
+                if let error = draft.error {
+                    Text(error).font(.caption).foregroundStyle(Color.outgoing).lineLimit(2).help(error)
+                } else if let bank = draft.preview?.hint.bank, !bank.isEmpty {
+                    Text(bank).font(.callout).foregroundStyle(Color.muted).lineLimit(1)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if let hint = draft.preview?.hint {
+                let source = draft.month.isEmpty ? "Not detected" : draft.month == hint.month ? hint.source : "Manual"
+                Text(draft.included ? source : "Skipped")
+                    .font(.callout).foregroundStyle(Color.muted).lineLimit(2)
+                    .frame(width: 168, alignment: .leading).help(hint.source)
+                StatementMonthPicker(month: $draft.month)
+                    .disabled(!draft.included).opacity(draft.included ? 1 : 0.5)
+            } else if draft.error != nil {
+                Label("Skipped", systemImage: "exclamationmark.triangle").foregroundStyle(Color.muted)
+            } else {
+                Text("Waiting for month…").font(.callout).foregroundStyle(Color.muted)
+            }
+        }.padding(.horizontal, 16).frame(height: 64)
     }
 }

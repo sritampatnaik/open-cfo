@@ -21,6 +21,30 @@ final class StatementTests: XCTestCase {
         try StatementParser.parse(text: text, filename: "April's savings.pdf", id: id)
     }
 
+    func testMonthBridgeRequiresConfirmationWithoutHeaderEvidence() throws {
+        let hint = try StatementParser.detectMonth(text: example, filename: "statement.pdf")
+        XCTAssertEqual(hint.month, "2026-01")
+        XCTAssertEqual(hint.bank, "DBS")
+        XCTAssertFalse(hint.source.isEmpty)
+        let unknown = try StatementParser.detectMonth(text: "03/01/2026 Cafe -12.00", filename: "statement.pdf")
+        XCTAssertTrue(unknown.month.isEmpty)
+
+        let text = "DBS Savings Account SGD\n31 Dec Cafe -10.00\n02 Jan Salary +100.00"
+        var statement = try StatementParser.parse(text: text, filename: "statement.pdf", id: "one",
+                                                  month: "2026-01").statement
+        XCTAssertEqual(statement.entries.map(\.date), ["2025-12-31", "2026-01-02"])
+        XCTAssertEqual(statement.month, "2026-01")
+        XCTAssertThrowsError(try StatementParser.parse(text: text, filename: "statement.pdf", id: "one", month: ""))
+
+        let postings = statement.entries
+        try statement.assignMonth("2024-02")
+        XCTAssertEqual(statement.start, "2024-02-01")
+        XCTAssertEqual(statement.end, "2024-02-29")
+        XCTAssertEqual(statement.entries, postings)
+        XCTAssertThrowsError(try statement.assignMonth("2200-01"))
+        XCTAssertEqual(statement.month, "2024-02")
+    }
+
     func testOpenAIDefaultsToOfflineAndRejectsInvalidKeys() async throws {
         let store = try StatementStore()
         let mode = try await store.openAIMode()
@@ -154,20 +178,58 @@ final class StatementTests: XCTestCase {
     }
 
     #if os(macOS)
+    private func writePDF(_ pages: [String], to file: URL) throws {
+        var bounds = CGRect(x: 0, y: 0, width: 640, height: 840)
+        let context = try XCTUnwrap(CGContext(file as CFURL, mediaBox: &bounds, nil))
+        let font = CTFontCreateWithName("Helvetica" as CFString, 14, nil)
+        for page in pages {
+            context.beginPDFPage(nil)
+            for (index, line) in page.components(separatedBy: "\n").enumerated() {
+                context.textPosition = CGPoint(x: 30, y: 800 - index * 20)
+                let text = NSAttributedString(string: line, attributes: [.font: font])
+                CTLineDraw(CTLineCreateWithAttributedString(text), context)
+            }
+            context.endPDFPage()
+        }
+        context.closePDF()
+    }
+
+    func testPreviewUsesPageOneAndChecksIdentityBeforeExtraction() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("statement.pdf")
+        try writePDF(["DBS Savings Account SGD", "Statement Date 31/01/2026\n03/01/2026 Cafe -12.00"], to: file)
+        let reader = PDFReader {
+            XCTFail("Rejected PDFs must not reach the automatic import step")
+            return false
+        }
+        let preview = try await reader.preview(file, excluding: [])
+        XCTAssertEqual(preview.hint.bank, "DBS")
+        XCTAssertTrue(preview.hint.month.isEmpty)
+        XCTAssertEqual(preview.id, try RustCore.digest(Data(contentsOf: file)))
+        do {
+            _ = try await reader.preview(file, excluding: [preview.id], automatic: true)
+            XCTFail("Expected duplicate")
+        } catch PDFReadError.duplicate {}
+
+        let draft = try await reader.extract(file, excluding: [], month: "2026-02", matching: preview.id).statement
+        XCTAssertEqual(draft.id, preview.id)
+        XCTAssertEqual(draft.month, "2026-02")
+        XCTAssertEqual(draft.entries.map(\.date), ["2026-01-03"])
+
+        try writePDF([example], to: file)
+        do {
+            _ = try await reader.extract(file, excluding: [], automatic: true,
+                                         month: "2026-02", matching: preview.id)
+            XCTFail("The replacement document must not be parsed")
+        } catch PDFReadError.changed {}
+    }
+
     func testActualPDFImportAndChangeDetection() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
         defer { try? FileManager.default.removeItem(at: file) }
-        var bounds = CGRect(x: 0, y: 0, width: 640, height: 840)
-        let context = try XCTUnwrap(CGContext(file as CFURL, mediaBox: &bounds, nil))
-        context.beginPDFPage(nil)
-        let font = CTFontCreateWithName("Helvetica" as CFString, 14, nil)
-        for (index, line) in example.components(separatedBy: "\n").enumerated() {
-            context.textPosition = CGPoint(x: 30, y: 800 - index * 20)
-            let text = NSAttributedString(string: line, attributes: [.font: font])
-            CTLineDraw(CTLineCreateWithAttributedString(text), context)
-        }
-        context.endPDFPage()
-        context.closePDF()
+        try writePDF([example], to: file)
         let reader = PDFReader()
         let draft = try await reader.extract(file, excluding: []).statement
         XCTAssertEqual(draft.entries.map(\.cents), [-500, 110043, -1231, -10000])

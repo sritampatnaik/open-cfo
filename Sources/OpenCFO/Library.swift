@@ -99,6 +99,12 @@ final class Library {
         }
     }
 
+    func automaticImportsEnabled() async -> Bool {
+        guard openAIMode == .enabled, let store else { return false }
+        let mode = try? await store.openAIMode()
+        return mode == .enabled && openAIMode == .enabled
+    }
+
     func select(_ newMonth: String?) {
         if month != newMonth {
             category = nil

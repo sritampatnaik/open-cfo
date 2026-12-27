@@ -76,7 +76,21 @@ struct CountBadge: View {
     }
 }
 
+struct CategoryPicker: View {
+    @Binding var selection: Category
+
+    var body: some View {
+        Picker("Category", selection: $selection) {
+            ForEach(Category.allCases, id: \.self) { category in
+                category.label.tag(category)
+            }
+        }.labelsHidden().pickerStyle(.menu).labelStyle(.titleAndIcon)
+    }
+}
+
 extension Category {
+    var label: Label<Text, Image> { Label(rawValue, systemImage: symbol) }
+
     var symbol: String {
         switch self {
         case .dining: "fork.knife"

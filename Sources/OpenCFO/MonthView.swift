@@ -33,8 +33,12 @@ struct MonthView: View {
                                 .buttonStyle(.link).font(.callout.weight(.medium))
                         }.padding(.bottom, 12)
                     } else if let category = library.category {
-                        Button(category.rawValue, systemImage: "xmark.circle") { library.category = nil }
-                            .buttonStyle(CapsuleAction()).padding(.bottom, 12)
+                        Button { library.category = nil } label: {
+                            HStack {
+                                category.label
+                                Image(systemName: "xmark.circle")
+                            }
+                        }.buttonStyle(CapsuleAction()).padding(.bottom, 12)
                     }
                     if rows.isEmpty {
                         ContentUnavailableView("No matching transactions", systemImage: "magnifyingglass")
@@ -225,7 +229,7 @@ struct MonthView: View {
                                     library.navigate(.transactions, category: category)
                                 } label: {
                                     HStack(spacing: 6) {
-                                        Circle().fill(category.tint).frame(width: 8, height: 8)
+                                        Image(systemName: category.symbol).foregroundStyle(category.tint).frame(width: 16)
                                         Text(category.rawValue).lineLimit(1)
                                         Spacer(minLength: 2)
                                         Text(amount.formatted(.number.precision(.fractionLength(2))))
@@ -263,13 +267,13 @@ private struct TransactionRow: View {
     var body: some View {
         Button(action: inspect) {
             HStack(spacing: 12) {
-                Image(systemName: row.category.symbol).frame(width: 30, height: 30)
-                    .foregroundStyle(Color.muted).background(Color.highlight, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.detail).lineLimit(1)
                     if width < 720 {
-                        Text([bank, width < 570 ? row.category.rawValue : nil].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        HStack(spacing: 6) {
+                            if width < 570 { row.category.label }
+                            if let bank { Text(bank) }
+                        }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
@@ -277,7 +281,8 @@ private struct TransactionRow: View {
                     Text(bank ?? "").foregroundStyle(.secondary).lineLimit(1).frame(width: 100, alignment: .leading)
                 }
                 if width >= 570 {
-                    Text(row.category.rawValue).foregroundStyle(.secondary).frame(width: 104, alignment: .leading)
+                    row.category.label.foregroundStyle(.secondary).lineLimit(1)
+                        .frame(width: 132, alignment: .leading)
                 }
                 Text(row.date.suffix(5)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                     .frame(width: 42, alignment: .trailing)

@@ -11,9 +11,15 @@ pub fn parse_pdf(data: &[u8], filename: &str) -> Result<ParseResult> {
 
 /// Stage one reads only page one; it neither constructs postings nor prepares
 /// the masked transaction text used by the second pass.
-pub fn preview_pdf(data: &[u8], filename: &str, automatic: bool) -> Result<MonthHint> {
+pub fn preview_pdf(
+    data: &[u8],
+    filename: &str,
+    automatic: impl FnOnce() -> bool,
+) -> Result<MonthHint> {
     let header = read_text(data, true)?;
-    Ok(detect_month(&header, filename, automatic))
+    // Evaluate after local decoding so closing the queue during a slow read
+    // doesn't start a new network request.
+    Ok(detect_month(&header, filename, automatic()))
 }
 
 pub fn parse_pdf_for_month(data: &[u8], filename: &str, month: &str) -> Result<ParseResult> {
@@ -105,7 +111,7 @@ mod tests {
         doc.trailer.set("Root", root);
         let mut bytes = Vec::new();
         doc.save_to(&mut bytes).unwrap();
-        let preview = preview_pdf(&bytes, "test.pdf", false).unwrap();
+        let preview = preview_pdf(&bytes, "test.pdf", || false).unwrap();
         assert_eq!(preview.month, "2026-01");
         assert_eq!(preview.bank, "DBS");
         let confirmed = parse_pdf_for_month(&bytes, "test.pdf", "2026-02").unwrap();

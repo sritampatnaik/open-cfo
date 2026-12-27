@@ -56,7 +56,9 @@ impl MonthQueue {
             .collect();
         let reader = Batch::start(paths, known, ctx, move |path, seen, active| {
             let (bytes, digest) = read_unique(&path, seen, None, active)?;
-            let hint = preview_pdf(&bytes, &filename(&path), automatic)?;
+            let hint = preview_pdf(&bytes, &filename(&path), || {
+                automatic && active.upgrade().is_some()
+            })?;
             Ok(Preview {
                 digest,
                 bank: hint.bank,

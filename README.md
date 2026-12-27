@@ -49,7 +49,7 @@ debts as positive balances. Add stocks by ticker, share count (including
 fractional shares), currency and current price per share. Edit a holding to
 change it or remove it. Combine multiple lots of the same ticker and currency.
 
-The estimate adds stock values, savings and included brokerage balances, then subtracts debt. Select the
+The estimate adds stock values, savings, included brokerage balances and CPF, then subtracts debt. Select the
 reporting currency (initially SGD). For each other currency, choose **Set rate**
 and enter the value of one foreign unit in the reporting currency. Changing
 the reporting currency clears those rates. Prices and rates are snapshots,
@@ -66,6 +66,41 @@ US stock denominated in USD. Only the ticker and authentication key go to
 Quotes can be delayed; check the displayed timestamp. A failed lookup retains
 the saved price. The free plan is for [personal use](https://finnhub.io/pricing).
 Remove the key in the same panel before uninstalling to clear the local credential.
+
+### Endowus monthly statements
+
+1. In Endowus, open your profile → **View account info → Monthly statements**
+   and [download the Singapore statement](https://help.endowus.com/hc/en-sg/articles/50801165492761-Where-can-I-see-my-monthly-statements-SG).
+2. In Open CFO, go to **Settings → Brokerages → Endowus → Upload PDF**.
+   Check the month, investment names, funding sources (Cash, CPF, SRS or Other)
+   and SGD closing values. Correct or add rows as needed. Exclude totals,
+   duplicate investments and anything already counted elsewhere.
+3. Save the reviewed report. **History** tracks uploaded and missing months
+   from your first saved statement. The previous month is due after the first
+   two weeks of the new month (Singapore time). This is a reminder, not a
+   live check of your Endowus account.
+
+Only the newest month's included balances count under **Net Worth → Brokerages**.
+Uploading a missing older month won't change the total. Replacing a month
+replaces its PDF and balances. Removing the newest month brings the previous
+one back into the total.
+
+### CPF balances
+
+In **Net Worth → Add CPF**, choose the month and enter the uninvested
+**Ordinary**, **Special** and **MediSave** balances in SGD (0 for an empty account).
+Or choose **Autofill from PDF** with an account balances PDF from
+[CPF My statements](https://www.cpf.gov.sg/member/ds/statements).
+Verify all three amounts. Don't include money already counted in a CPF-funded
+Endowus holding. **Edit** lets you replace or remove the current CPF snapshot;
+there is no monthly CPF history.
+
+Use these dedicated actions, not the bank statement importer. They process
+reports on device even when OpenAI is enabled, keep the reviewed PDF locally,
+and never create transactions. Use unlocked PDFs with selectable text (the
+native Mac app can also read scans). Extraction suggests values from recognizable
+labels and tables; unfamiliar layouts or other currencies can produce missing
+or incorrect suggestions. Check the original before saving.
 
 ### Connect Saxo
 
@@ -114,7 +149,8 @@ writing simulated balances or credentials to the ledger or keyring.
 
 ## Import and review
 
-1. Press Ctrl+O (⌘O on Mac) to choose one or more unlocked PDFs. Each
+1. From Overview, Transactions or Statements, press Ctrl+O (⌘O on Mac)
+   to choose one or more unlocked bank or credit card PDFs. Each
    file can be up to 100 MB and 500 pages. The native Mac window also accepts drops.
 2. Check the suggested **month and year** for each PDF. Open CFO looks at the
    first page for the statement's closing month and can fall back to the
@@ -256,3 +292,5 @@ manually from `main`. Re-run it to publish updated builds.
 ## License
 
 [MIT](LICENSE)
+
+The [brokerage marks](core/assets/README.md) belong to their respective owners.

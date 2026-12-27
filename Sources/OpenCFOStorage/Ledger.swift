@@ -80,26 +80,37 @@ public struct MonthHint: Decodable, Sendable {
     public let month: String
     public let source: String
     public let bank: String
+    public let currency: String
+    public let currencyDefaulted: Bool
 }
 
 public enum StatementParser {
-    public static func detectMonth(text: String, filename: String, automatic: Bool = false) throws -> MonthHint {
+    public static func currencies() throws -> [String] {
+        try JSONDecoder().decode([String].self, from: RustCore.raw("currencies", nil as String?))
+    }
+
+    public static func detectMonth(text: String, filename: String, automatic: Bool = false,
+                                   settings: AISettings? = nil) throws -> MonthHint {
         struct Input: Encodable {
             let text, filename: String
             let automatic: Bool
+            let settings: AISettings
         }
-        return try RustCore.call("detectMonth", Input(text: text, filename: filename, automatic: automatic))
+        return try RustCore.call("detectMonth", Input(text: text, filename: filename, automatic: automatic,
+                                                       settings: settings ?? AIModels.available().defaults()))
     }
 
     public static func parse(text: String, filename: String, id: String, automatic: Bool = false,
-                             month: String? = nil) throws -> ParseResult {
+                             month: String? = nil, currency: String? = nil, settings: AISettings? = nil) throws -> ParseResult {
         struct Input: Encodable {
             let text, filename, id: String
             let automatic: Bool
-            let month: String?
+            let month, currency: String?
+            let settings: AISettings
         }
         return try RustCore.call("parse", Input(text: text, filename: filename, id: id,
-                                                automatic: automatic, month: month))
+                                                automatic: automatic, month: month, currency: currency,
+                                                settings: settings ?? AIModels.available().defaults()))
     }
 }
 

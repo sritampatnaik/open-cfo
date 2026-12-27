@@ -22,10 +22,21 @@ enum LedgerPage: String, CaseIterable {
 @MainActor @Observable
 final class Library {
     private var store: StatementStore?
-    private(set) var openAIMode = OpenAIMode.off
+    private(set) var openAIMode = OpenAIMode.off {
+        didSet {
+            if oldValue == .enabled && openAIMode != .enabled && aiSettings?.provider == .openai {
+                importGeneration += 1
+            }
+        }
+    }
+    private(set) var aiSettings: AISettings? {
+        didSet { if oldValue != aiSettings { importGeneration += 1 } }
+    }
+    private(set) var aiModels: AIModels?
+    private var importGeneration = 0
     private(set) var portfolio: Portfolio?
     private(set) var brokerBusy = false
-    var settingsTab = SettingsTab.openAI
+    var settingsTab = SettingsTab.ai
     private(set) var statements: [Statement] = []
     private var index: MonthSummary.Index = [:]
     private(set) var ready = false
@@ -80,6 +91,8 @@ final class Library {
         do {
             let local = try StatementStore.local()
             openAIMode = try await local.openAIMode()
+            aiModels = try AIModels.available()
+            aiSettings = try await local.aiSettings()
             statements = try await local.all()
             index = try MonthSummary.grouped(statements)
             store = local
@@ -99,10 +112,32 @@ final class Library {
         }
     }
 
-    func automaticImportsEnabled() async -> Bool {
-        guard openAIMode == .enabled, let store else { return false }
-        let mode = try? await store.openAIMode()
-        return mode == .enabled && openAIMode == .enabled
+    func saveAiSettings(_ settings: AISettings) async throws {
+        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        aiSettings = try await store.saveAiSettings(settings)
+    }
+
+    struct ImportSnapshot: Sendable {
+        let settings: AISettings
+        let automatic: Bool
+        fileprivate let generation: Int
+    }
+
+    var importSnapshot: ImportSnapshot? {
+        guard let aiSettings else { return nil }
+        return ImportSnapshot(settings: aiSettings, automatic: aiSettings.activeProvider(mode: openAIMode) != nil,
+                              generation: importGeneration)
+    }
+
+    // Recheck after reading each PDF. Never upgrade an offline batch or switch
+    // providers, even if the original provider is selected again before Next.
+    func automaticImportsEnabled(for snapshot: ImportSnapshot) async -> Bool {
+        guard snapshot.automatic, snapshot.generation == importGeneration, let store,
+              let saved = try? await store.aiSettings(), saved == snapshot.settings else { return false }
+        if saved.provider == .openai {
+            guard (try? await store.openAIMode()) == .enabled, openAIMode == .enabled else { return false }
+        }
+        return snapshot.generation == importGeneration
     }
 
     func select(_ newMonth: String?) {

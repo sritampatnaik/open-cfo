@@ -2,6 +2,23 @@ import OpenCFOStorage
 import PDFKit
 import SwiftUI
 
+struct StatementCurrencyPicker: View {
+    @Binding var currency: String
+    private static let codes = (try? StatementParser.currencies()) ?? ["SGD"]
+
+    var body: some View {
+        Picker("Currency", selection: $currency) {
+            // Older statements can have a manually entered code outside the catalog.
+            if !Self.codes.contains(currency) {
+                Text(currency.isEmpty ? "Choose…" : currency).tag(currency)
+                Divider()
+            }
+            ForEach(Self.codes, id: \.self) { Text($0) }
+        }
+        .labelsHidden().pickerStyle(.menu).frame(width: 88)
+    }
+}
+
 struct StatementEditor: View {
     @Binding var statement: Statement
     let warnings: [String]
@@ -25,8 +42,10 @@ struct StatementEditor: View {
                         ForEach(AccountKind.allCases, id: \.self) { Text($0.rawValue) }
                     }.labelsHidden()
                 }
-                field("Currency", text: $statement.currency).frame(width: 80)
-                    .onChange(of: statement.currency) { _, code in statement.currency = code.uppercased() }
+                VStack(alignment: .leading) {
+                    Text("Currency").foregroundStyle(.secondary)
+                    StatementCurrencyPicker(currency: $statement.currency)
+                }
             }
             HStack(spacing: 12) {
                 Text("Statement month").foregroundStyle(.secondary)

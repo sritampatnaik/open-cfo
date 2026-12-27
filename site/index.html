@@ -31,7 +31,7 @@
         <p>Turn bank and card PDFs into a monthly view of your spending. Track net worth across investments, savings, CPF and debt.</p>
         <div class="actions">
           <a class="button" id="hero-download" href="#download">Download Open CFO</a>
-          <a href="workspace.mp4?v=7" id="demo">
+          <a href="workspace.mp4?v=8" id="demo">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
               <path d="M10 8v8l6-4z" fill="currentColor"/>
@@ -43,25 +43,25 @@
     </section>
     <dialog aria-label="Open CFO on Mac">
       <form method="dialog"><button aria-label="Close demo">×</button></form>
-      <video preload="none" src="workspace.mp4?v=7" poster="import.webp" controls muted playsinline aria-label="Confirm statement months, review transactions and cash flow, then import Endowus and CPF balances into Net Worth."></video>
+      <video preload="none" src="workspace.mp4?v=8" poster="import.webp?v=8" controls muted playsinline aria-label="Choose AI models, add a category rule, confirm statement months and currencies, then review transactions and net worth."></video>
     </dialog>
     <section id="tour" aria-label="Inside Open CFO" class="wrap">
       <div class="screens" id="preview">
         <img src="overview.webp?v=6" width="1120" height="698" alt="November cash flow, spending by category and recent transactions in Open CFO for Mac">
-        <img src="import.webp" width="1120" height="698" hidden alt="Month picker for the third PDF in a batch, with November already detected for DBS and OCBC">
+        <img src="import.webp?v=8" width="1120" height="698" hidden alt="Three November statements with detected SGD and USD currencies and an editable SGD default for UOB">
         <img src="transaction.webp?v=6" width="1120" height="698" hidden alt="November dining transactions filtered by category">
         <img src="statement.webp?v=6" width="1120" height="698" hidden alt="PDFs from UOB, OCBC and DBS filed under November">
         <img src="net-worth.webp?v=7" width="1120" height="698" hidden alt="Net Worth showing stocks, brokerages, savings, CPF and debt in Singapore dollars with an Endowus investment breakdown">
-        <img src="settings.webp?v=6" width="1120" height="698" hidden alt="Settings at the bottom of the sidebar and the OpenAI imports window with an empty API key field and Save &amp; enable button">
-        <img src="brokerages.webp?v=7" width="1120" height="698" hidden alt="Brokerages in Settings showing Endowus monthly PDF uploads and the read-only Saxo connection">
+        <img src="settings.webp?v=8" width="1120" height="698" hidden alt="AI Settings with OpenAI and Ollama, three model selectors and a rule for descriptions containing GRAB">
+        <img src="brokerages.webp?v=8" width="1120" height="698" hidden alt="Brokerages in Settings showing Endowus monthly PDF uploads and the read-only Saxo connection">
       </div>
       <div class="switch" role="group" aria-label="Mac app screenshots" hidden>
         <button aria-pressed="true" aria-controls="preview">Overview</button>
-        <button aria-pressed="false" aria-controls="preview" data-caption="Confirm a month for each PDF before extracting transactions.">Import</button>
+        <button aria-pressed="false" aria-controls="preview" data-caption="Confirm each PDF’s month and currency before extracting transactions.">Import</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Filter by category and trace a purchase back to its original statement.">Transactions</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Find bank and card PDFs by the month you chose at import.">Statements</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="See your latest Endowus holdings and CPF balances alongside stocks, savings and debt.">Net Worth</button>
-        <button aria-pressed="false" aria-controls="preview" data-caption="Open Settings at the bottom left to save your OpenAI key once, pause AI processing or remove the key.">Settings</button>
+        <button aria-pressed="false" aria-controls="preview" data-caption="Choose a model for each task and set category rules that also work offline.">Settings</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Upload monthly Endowus statements, check for missing months or connect Saxo for a read-only snapshot.">Brokerages</button>
       </div>
       <p aria-live="polite">Compare income and expenses, then see where your money went.</p>
@@ -73,7 +73,7 @@
           <h2>Local by<br>default.</h2>
           <div>
             <p>Drop in bank and card PDFs to see monthly spending. Track net worth offline with stock prices, savings, debts, Endowus statements and CPF balances.</p>
-            <p>Optional connections work independently. OpenAI can process masked statement text. Finnhub can look up a US stock. Saxo can provide a read-only portfolio snapshot. Open CFO never sends that snapshot to OpenAI or Finnhub.</p>
+            <p>Use the built-in parser, run local models with Ollama or opt in to OpenAI for individual tasks. Finnhub can look up a US stock. Saxo can provide a read-only portfolio snapshot. Open CFO never sends that snapshot to an AI model or Finnhub.</p>
             <a href="https://github.com/sritampatnaik/open-cfo#storage-and-tests">See how storage works <span aria-hidden="true">↗</span></a>
           </div>
         </div>
@@ -83,15 +83,19 @@
         <div>
           <details>
             <summary>Which statements can I import?</summary>
-            <p>Choose one or more unlocked bank or credit card PDFs with selectable text. Check the suggested month for each file, then click Next to extract transactions. The native Mac app can also read scans on device.</p>
+            <p>Choose one or more unlocked bank or credit card PDFs with selectable text. Check each month and currency, then click Next to extract transactions. Currency detection runs on your device and defaults to SGD when unclear. The native Mac app can also read scans on device.</p>
+          </details>
+          <details>
+            <summary>Can I choose models and set my own categories?</summary>
+            <p>In Settings → AI Settings, choose OpenAI or local Ollama and pick a model or the built-in parser for each task. Add rules like “GRABFOOD → Dining” above “GRAB → Transport”. On new imports, the first matching rule wins, even offline. Matches ignore case.</p>
           </details>
           <details>
             <summary>Where do I add my OpenAI key?</summary>
-            <p>Open <a href="settings.webp?v=6" target="_blank" rel="noopener">Settings at the bottom of the sidebar</a> (⌘, on Mac). In OpenAI, enter your API key and choose Save &amp; enable. Pause OpenAI there before selecting bank or card PDFs you want to process entirely offline.</p>
+            <p>Open <a href="settings.webp?v=8" target="_blank" rel="noopener">Settings at the bottom of the sidebar</a> (⌘, on Mac). In AI Settings, select and save OpenAI, then choose Add API key (OpenAI key on Windows and Linux). Enter your key and choose Save &amp; enable. Pause OpenAI before selecting PDFs you want to process offline.</p>
           </details>
           <details>
             <summary>What does OpenAI receive?</summary>
-            <p>With OpenAI enabled, the first pass sends only possible months and years with labels like “closing date.” Only after you click Next does OpenAI receive masked statement text for the selected PDFs, then transaction descriptions for categorization. This can include dates, amounts, balances, merchants and personal details the masking misses. Your system credential manager stores your key. Remove it anytime in Settings.</p>
+            <p>Only tasks set to use an enabled OpenAI model send data. Month detection sends possible months and years with labels like “closing date.” After Next, extraction sends masked statement text for selected PDFs. Categorization sends descriptions and matching rules. This can include dates, amounts, balances, merchants and personal details the masking misses. Your system credential manager stores your key. Remove it anytime in Settings.</p>
           </details>
           <details>
             <summary>What if a transaction looks wrong?</summary>

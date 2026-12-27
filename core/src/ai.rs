@@ -1,4 +1,4 @@
-//! Statement processing network boundary. No call has access to a PDF, path or ledger.
+//! AI network boundary. No call has access to a PDF, path or ledger.
 use crate::{Category, Entry, Error, ParseResult, Result, parse_cents, parser};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -110,6 +110,27 @@ fn transport(key: Option<&str>, timeout: u64) -> Result<Sender<'_>> {
 }
 
 const MONTH_INSTRUCTIONS: &str = "Choose the statement closing month. Dates within each label are in printed order. Prefer the end of the billing period, then a closing or statement month. Choose unknown if unclear.";
+
+/// The planner receives just this turn. Scope, prior results, rules and balances
+/// stay on the caller's side of the network boundary.
+pub(crate) fn plan_chat(
+    provider: Provider,
+    model: &str,
+    question: &str,
+    instructions: &str,
+    schema: Value,
+) -> Result<Value> {
+    let key = provider_key(provider)?;
+    validate_input(question, key.as_deref())?;
+    structured::request(
+        provider,
+        model,
+        instructions,
+        question,
+        schema,
+        transport(key.as_deref(), 45)?,
+    )
+}
 
 pub(crate) fn choose_month(cues: &[parser::MonthCue], settings: &Settings) -> Result<String> {
     let key = provider_key(settings.provider)?;

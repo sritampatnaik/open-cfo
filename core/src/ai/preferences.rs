@@ -31,6 +31,8 @@ pub struct Tasks<T> {
     pub month: T,
     pub extraction: T,
     pub category: T,
+    #[serde(default)]
+    pub chat: T,
 }
 
 pub type Models = Tasks<String>;
@@ -51,6 +53,9 @@ pub fn model_options(provider: Provider) -> ModelOptions {
         month: month.map(String::from).into(),
         extraction: extraction.map(String::from).into(),
         category: month.map(String::from).into(),
+        chat: [LOCAL, extraction[0], extraction[1], extraction[2]]
+            .map(String::from)
+            .into(),
     }
 }
 
@@ -61,6 +66,7 @@ impl Models {
             month: options.month[0].clone(),
             extraction: options.extraction[0].clone(),
             category: options.category[0].clone(),
+            chat: options.chat[0].clone(),
         }
     }
 
@@ -70,6 +76,7 @@ impl Models {
             (&self.month, options.month),
             (&self.extraction, options.extraction),
             (&self.category, options.category),
+            (&self.chat, options.chat),
         ] {
             if choices.contains(name) {
                 continue;
@@ -133,6 +140,17 @@ impl Settings {
         }
     }
 
+    /// Chat is separately opt-in, including for existing import users.
+    pub fn chat_model(&self, mode: Mode) -> (&'static str, &str) {
+        let model = self.models().chat.as_str();
+        match self.provider {
+            Provider::OpenAI if mode == Mode::Enabled && model != LOCAL => ("openai", model),
+            Provider::Ollama if model != LOCAL => ("ollama", model),
+            _ => (LOCAL, LOCAL),
+        }
+    }
+
+    /// Statement imports only.
     pub fn enabled(&self, mode: Mode) -> bool {
         let m = self.models();
         (self.provider == Provider::Ollama || mode == Mode::Enabled)
@@ -141,7 +159,7 @@ impl Settings {
                 .any(|id| id.as_str() != LOCAL)
     }
 
-    fn normalized(mut self) -> Result<Self> {
+    pub(crate) fn normalized(mut self) -> Result<Self> {
         self.openai.validate(Provider::OpenAI)?;
         self.ollama.validate(Provider::Ollama)?;
         if self.rules.len() > 50 {
@@ -197,7 +215,16 @@ impl Store {
             })
             .optional()?;
         match data {
-            Some(bytes) => serde_json::from_slice::<Settings>(&bytes)?.normalized(),
+            Some(bytes) => {
+                let mut settings = serde_json::from_slice::<Settings>(&bytes)?;
+                // Ledgers saved before Chat do not have the fourth task.
+                for models in [&mut settings.openai, &mut settings.ollama] {
+                    if models.chat.is_empty() {
+                        models.chat = LOCAL.into();
+                    }
+                }
+                settings.normalized()
+            }
             None => Ok(Settings::default()),
         }
     }

@@ -120,6 +120,171 @@ fn scoped_answers_respect_posting_dates_transfers_refunds_and_missing_months() {
 }
 
 #[test]
+fn yearly_grab_spending_uses_all_saved_accounts_and_posting_dates_in_one_currency() {
+    let db = ledger();
+    let mut transfer = row("2026-02-08", "GRAB top up", -7500);
+    transfer.category = Category::Transfer;
+    insert(
+        &db,
+        "New account",
+        "SGD",
+        vec![
+            transfer,
+            row("2026-02-08", "GrabCar", -1305),
+            row("2026-03-01", "Grocery", -900),
+            row("2026-05-01", "Grab", -1500),
+            row("2026-05-02", "Grab future charge", -9000),
+        ],
+    );
+    let today = || Ok(NaiveDate::from_ymd_opt(2026, 5, 1).unwrap());
+    for question in [
+        "how much did I spend on grab this whole year",
+        "How much did I spend on GRAB this year?",
+        "How much did I spend on Grab year-to-date?",
+        "This year, how much did I spend on grab?",
+        "How much did I spend on Grab in 2026?",
+    ] {
+        let plan = range::plan(question, today).unwrap().unwrap();
+        assert_eq!(plan.merchant.to_lowercase(), "grab");
+        let request = Request {
+            month: "2025-12".into(),
+            ..ask(question)
+        };
+        let result = db.answer(&request, plan).unwrap().reply;
+        assert!(result.text.contains("2026-01-01 – 2026-05-01"));
+        assert!(result.text.contains("43.35") && result.text.contains("4 transactions"));
+        assert_eq!(
+            result.lines,
+            [
+                "Jan 2026   15.30",
+                "Feb 2026   13.05",
+                "Mar 2026   0.00",
+                "May 2026   15.00"
+            ]
+        );
+        assert!(result.proposal.is_none());
+        let follow = Request {
+            context: result.context,
+            ..ask("What about last year?")
+        };
+        let plan = range::plan(&follow.question, today).unwrap().unwrap();
+        let previous = db.answer(&follow, plan).unwrap().reply;
+        assert!(previous.text.contains("2025-01-01 – 2025-12-31"));
+        assert_eq!(previous.lines, ["Dec 2025   30.40"]);
+        let month = db
+            .chat(Request {
+                context: previous.context,
+                ..ask("What about this month?")
+            })
+            .unwrap();
+        assert!(month.text.contains("Jan 2026 · SGD") && month.text.contains("Spent 15.30"));
+    }
+}
+
+#[test]
+fn explicit_range_queries_never_need_a_model_or_create_edit_previews() {
+    let db = ledger();
+    let before = db.all().unwrap();
+    let question = "how much did I spend on grab this whole year";
+    let year =
+        db.0.query_row("SELECT strftime('%Y','now','localtime')", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap();
+    let local = db.chat(ask(question)).unwrap();
+    assert!(local.text.contains(&format!("{year}-01-01")));
+    assert!(!local.text.contains("grab this whole year"));
+    let edit = db.chat(Request {
+        context: local.context.clone(),
+        ..ask("Move those to Travel")
+    });
+    assert!(edit.is_err() || edit.unwrap().proposal.is_none());
+    for provider in [ai::Provider::OpenAI, ai::Provider::Ollama] {
+        let request = configured(&db, question, provider, true);
+        let reply = db.chat(request).unwrap();
+        assert_eq!(reply.text, local.text);
+        assert_eq!(reply.lines, local.lines);
+        assert!(reply.proposal.is_none());
+    }
+    assert_eq!(before, db.all().unwrap());
+}
+
+#[test]
+fn rolling_days_are_inclusive_and_missing_or_ambiguous_periods_are_explicit() {
+    let db = ledger();
+    let today = || Ok(NaiveDate::from_ymd_opt(2026, 3, 31).unwrap());
+    let request = ask("How much did I spend on Grab over the last 90 days?");
+    let plan = range::plan(&request.question, today).unwrap().unwrap();
+    let reply = db.answer(&request, plan).unwrap().reply;
+    assert!(reply.text.contains("2026-01-01 – 2026-03-31"));
+    assert_eq!(reply.lines, ["Jan 2026   15.30"]);
+    let leap = range::plan("Spending over the past 2 days", || {
+        Ok(NaiveDate::from_ymd_opt(2024, 3, 1).unwrap())
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(leap.range.unwrap().start, "2024-02-29");
+    let missing = db.chat(ask("Spending on MissingMerchant in 2025")).unwrap();
+    assert!(missing.text.contains("No matching transactions"));
+    assert_eq!(missing.lines, ["Dec 2025   0.00"]);
+    assert!(
+        db.chat(ask("Show spending on Grab in 2020"))
+            .unwrap()
+            .text
+            .contains("No saved transactions")
+    );
+    assert!(
+        db.chat(ask("How much did I spend last year and this year?"))
+            .is_err()
+    );
+    assert!(
+        db.chat(ask("How much did I spend on Grab and Uber last year?"))
+            .is_err()
+    );
+    for question in [
+        "Grab spending this year",
+        "How much did I spend excluding Grab this year?",
+    ] {
+        assert!(
+            db.chat(ask(question)).is_err(),
+            "Don't return all spending for {question}"
+        );
+    }
+    let total = db.chat(ask("How much did I spend in 2025?")).unwrap();
+    assert!(total.text.contains("Spent 30.40"));
+    let summary = db.chat(ask("Show my cash flow in 2025")).unwrap();
+    assert_eq!(summary.lines, ["Dec 2025   In 0.00 · Out 30.40"]);
+    assert!(
+        db.chat(ask("How much did I spend in the last 0 days?"))
+            .is_err()
+    );
+    assert!(db.chat(ask("Categorize Grab as Travel this year")).is_err());
+    assert!(
+        db.chat(ask("Spending on Grab in 2026-01"))
+            .unwrap()
+            .text
+            .contains("15.30")
+    );
+}
+
+#[test]
+fn model_transport_failure_can_fall_back_to_read_only_totals_but_not_changes() {
+    let db = ledger();
+    for provider in [ai::Provider::OpenAI, ai::Provider::Ollama] {
+        let request = configured(&db, "How much did I spend on Grab?", provider, false);
+        let fail = |_| Err(Error::Invalid("Chat timed out."));
+        let reply = agent::execute(&db, &request, provider, fail).unwrap();
+        assert!(reply.text.contains("timed out") && reply.text.contains("Built-in result"));
+        assert!(reply.text.contains("15.30"));
+        assert!(reply.proposal.is_none());
+        let edit = configured(&db, "Move Grab to Travel", provider, false);
+        assert!(agent::execute(&db, &edit, provider, fail).is_err());
+        let complex = configured(&db, "How much did I spend excluding Grab?", provider, false);
+        assert!(agent::execute(&db, &complex, provider, fail).is_err());
+    }
+}
+
+#[test]
 fn contextual_edits_only_apply_to_previewed_rows_after_approval() {
     let db = ledger();
     let before = db.all().unwrap();

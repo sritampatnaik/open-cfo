@@ -69,6 +69,9 @@ struct Changes {
 }
 
 fn changes(store: &Store, filter: &Filter, target: Category) -> Result<Changes> {
+    if filter.range.is_some() {
+        return Err(Error::Invalid("Choose one month for a category change."));
+    }
     if filter.merchant.is_empty() && filter.category.is_none() {
         return Err(Error::Invalid(
             "Specify a merchant or category to change, e.g. “Categorize GRAB as Travel”.",

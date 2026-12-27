@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 mod agent;
 mod insights;
 mod planner;
+mod range;
 mod revision;
 mod search;
 #[cfg(test)]
@@ -71,6 +72,8 @@ enum Flow {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 struct Filter {
     month: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    range: Option<range::Dates>,
     currency: String,
     merchant: String,
     category: Option<Category>,
@@ -79,8 +82,18 @@ struct Filter {
 
 impl Filter {
     fn matches(&self, row: &Entry) -> bool {
-        row.month() == self.month
-            && self.category.is_none_or(|c| row.category == c)
+        self.in_period(row) && self.matches_subject(row)
+    }
+
+    fn in_period(&self, row: &Entry) -> bool {
+        match &self.range {
+            Some(dates) => dates.start <= row.date && row.date <= dates.end,
+            None => row.month() == self.month,
+        }
+    }
+
+    fn matches_subject(&self, row: &Entry) -> bool {
+        self.category.is_none_or(|c| row.category == c)
             && (self.merchant.is_empty()
                 || row
                     .detail
@@ -94,7 +107,11 @@ impl Filter {
     }
 
     fn description(&self) -> String {
-        let mut description = format!("{} · {}", label(&self.month), self.currency);
+        let period = match &self.range {
+            Some(dates) => format!("{} – {}", dates.start, dates.end),
+            None => label(&self.month),
+        };
+        let mut description = format!("{period} · {}", self.currency);
         if !self.merchant.is_empty() {
             description.push_str(&format!(" · “{}”", self.merchant));
         }
@@ -149,6 +166,17 @@ impl Store {
             ));
         }
         let provider = self.chat_route(&request)?;
+        // Resolve explicit ranges before model dispatch. A yearly question
+        // must not be truncated to a month or split across tool-call limits.
+        if let Some(plan) = range::plan(question, || {
+            let date: String = self
+                .0
+                .query_row("SELECT date('now','localtime')", [], |row| row.get(0))?;
+            date.parse()
+                .map_err(|_| Error::Invalid("Check your device date."))
+        })? {
+            return Ok(self.answer(&request, plan)?.reply);
+        }
         if request.provider == "local" {
             return Ok(self.answer(&request, planner::builtin(question))?.reply);
         }
@@ -207,6 +235,10 @@ impl Store {
                 .into());
             }
             filter = last;
+            if request.question.to_lowercase().contains("this month") {
+                filter.range = None;
+                filter.month.clone_from(&request.month);
+            }
             if !plan.merchant.is_empty() || plan.category.is_some() {
                 filter.category = None;
                 filter.merchant.clear();
@@ -218,6 +250,9 @@ impl Store {
         if plan.category.is_some() {
             filter.category = plan.category;
         }
+        if plan.range.is_some() || !matches!(plan.period.as_str(), "selected" | "") {
+            filter.range = plan.range.take();
+        }
         filter.month = match plan.period.as_str() {
             "selected" | "" => filter.month,
             "previous" => previous(&filter.month)?,
@@ -225,6 +260,11 @@ impl Store {
             period => period.into(),
         };
         month_bounds(&filter.month)?;
+        if filter.range.is_some()
+            && (!plan.supports_range() || filter.category == Some(Category::Transfer))
+        {
+            return Ok(Reply::say("Choose one month for this task. Date ranges are for spending, income or cash flow.").into());
+        }
         if plan.action == Action::Categorize {
             return revision::categorize(self, filter, plan.target).map(Into::into);
         }
@@ -245,6 +285,9 @@ impl Store {
             _ => filter.flow,
         };
         let statements = self.all()?;
+        if filter.range.is_some() {
+            return range::answer(&statements, &filter).map(Into::into);
+        }
         let mut summary = MonthSummary::new(&statements, &filter.month, &filter.currency);
         if summary.sources.is_empty() {
             return Ok(Reply::say(format!(

@@ -2,7 +2,10 @@
 use crate::{Category, Entry, Error, ParseResult, Result, parse_cents, parser};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 mod preferences;
 mod settings;
@@ -27,7 +30,7 @@ impl ParseResult {
             let model = settings.models();
             let key = provider_key(settings.provider)?;
             validate_input(text, key.as_deref())?;
-            let send = transport(key.as_deref(), 120)?;
+            let send = transport(key.as_deref(), Timeout::PerRequest(120))?;
             let local = (model.extraction == LOCAL).then_some(local);
             run(text, local, settings, send)
         })
@@ -102,7 +105,28 @@ fn provider_key(provider: Provider) -> Result<Option<String>> {
 
 type Sender<'a> = Box<dyn FnMut(&'static str, Value) -> Result<Value> + 'a>;
 
-fn transport(key: Option<&str>, timeout: u64) -> Result<Sender<'_>> {
+#[derive(Clone, Copy)]
+enum Timeout {
+    PerRequest(u64),
+    ChatDeadline(Instant),
+}
+
+impl Timeout {
+    fn remaining(self) -> Result<Duration> {
+        match self {
+            Self::PerRequest(seconds) => Ok(Duration::from_secs(seconds)),
+            Self::ChatDeadline(deadline) => {
+                deadline
+                    .checked_duration_since(Instant::now())
+                    .ok_or(Error::Invalid(
+                        "The chat model timed out. Try again or choose Built-in.",
+                    ))
+            }
+        }
+    }
+}
+
+fn transport(key: Option<&str>, timeout: Timeout) -> Result<Sender<'_>> {
     match key {
         Some(key) => Ok(Box::new(client(key, timeout)?)),
         None => Ok(Box::new(structured::local_client(timeout))),
@@ -124,13 +148,19 @@ pub(crate) fn chat_session<T>(
         Provider::OpenAI => RESPONSES,
         Provider::Ollama => structured::CHAT,
     };
-    let mut send = transport(key.as_deref(), 60)?;
+    // Share one wait budget across model rounds and Ollama metadata checks.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut send = transport(key.as_deref(), Timeout::ChatDeadline(deadline))?;
     run(&mut |body| send(endpoint, body))
 }
 
 pub(crate) fn choose_month(cues: &[parser::MonthCue], settings: &Settings) -> Result<String> {
     let key = provider_key(settings.provider)?;
-    select_month(cues, settings, transport(key.as_deref(), 10)?)
+    select_month(
+        cues,
+        settings,
+        transport(key.as_deref(), Timeout::PerRequest(10))?,
+    )
 }
 
 pub(crate) fn select_month(
@@ -227,7 +257,10 @@ fn validate_input(text: &str, key: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-fn client(key: &str, timeout: u64) -> Result<impl Fn(&'static str, Value) -> Result<Value> + '_> {
+fn client(
+    key: &str,
+    timeout: Timeout,
+) -> Result<impl Fn(&'static str, Value) -> Result<Value> + '_> {
     let key = key.trim();
     if key.is_empty() || !key.bytes().all(|c| c.is_ascii_graphic()) {
         return Err(Error::Invalid("Enter a valid OpenAI API key."));
@@ -235,7 +268,6 @@ fn client(key: &str, timeout: u64) -> Result<impl Fn(&'static str, Value) -> Res
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
         .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(timeout)))
         .build()
         .into();
     Ok(move |endpoint: &'static str, body| {
@@ -245,9 +277,15 @@ fn client(key: &str, timeout: u64) -> Result<impl Fn(&'static str, Value) -> Res
         // Never display or log transport details, error bodies or request headers.
         let mut response = agent
             .post(endpoint)
+            .config()
+            .timeout_global(Some(timeout.remaining()?))
+            .build()
             .header("Authorization", format!("Bearer {key}"))
             .send_json(body)
             .map_err(|e| match e {
+                ureq::Error::Timeout(_) if matches!(timeout, Timeout::ChatDeadline(_)) => {
+                    Error::Invalid("OpenAI timed out. Try again or choose Built-in.")
+                }
                 ureq::Error::StatusCode(401) => Error::Invalid("OpenAI rejected the API key."),
                 ureq::Error::StatusCode(403 | 404) => {
                     Error::Invalid("Check OpenAI project and model access.")
@@ -516,6 +554,22 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_wait_budget_expires_without_resetting_import_timeouts() {
+        let expired = Timeout::ChatDeadline(Instant::now() - Duration::from_secs(1));
+        assert!(
+            expired
+                .remaining()
+                .unwrap_err()
+                .to_string()
+                .contains("timed out")
+        );
+        let timeout = Timeout::PerRequest(10);
+        for _ in 0..2 {
+            assert_eq!(timeout.remaining().unwrap(), Duration::from_secs(10));
+        }
+    }
 
     fn response(rows: Value) -> Value {
         json!({"status":"completed","output":[{"type":"reasoning"}, {

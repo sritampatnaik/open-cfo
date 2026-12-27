@@ -281,6 +281,24 @@ final class StatementTests: XCTestCase {
         XCTAssertEqual(try payload(.local).provider, "local")
     }
 
+    func testChatAnswersYearlyMerchantQuestionAcrossTheRustBridge() async throws {
+        let store = try StatementStore()
+        let pdf = Data("yearly chat".utf8)
+        var statement = try parse(example, id: RustCore.digest(pdf)).statement
+        let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+        statement.entries = [
+            Entry(date: "\(year - 1)-12-31", detail: "GRAB", cents: -400, category: .transport),
+            Entry(date: "\(year)-01-01", detail: "GrabFood", cents: -900, category: .dining),
+            Entry(date: "\(year)-01-01", detail: "Grab ride", cents: -500, category: .transport)
+        ]
+        try await store.insert(statement, pdf: pdf)
+        let answer = try await store.chat(question: "how much did I spend on grab this whole year",
+                                          month: "\(year - 1)-12", currency: "SGD", using: .local)
+        XCTAssertTrue(answer.text.contains("Spent 14.00"))
+        XCTAssertEqual(answer.lines, ["Jan \(year)   14.00"])
+        XCTAssertNil(answer.proposal)
+    }
+
     func testChatPreviewsAndAppliesOnlyUnchangedTransactions() async throws {
         let store = try StatementStore()
         let pdf = Data("chat".utf8)

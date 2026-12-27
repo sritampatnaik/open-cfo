@@ -35,9 +35,19 @@ pub(super) struct Plan {
     pub followup: bool,
     // "selected", "previous", a month number or YYYY-MM. Resolve locally.
     pub period: String,
+    // Explicit multi-month requests are resolved on device, not by a model.
+    #[serde(skip)]
+    pub range: Option<super::range::Dates>,
 }
 
 impl Plan {
+    pub fn supports_range(&self) -> bool {
+        matches!(
+            self.action,
+            Action::Spending | Action::Inflow | Action::Summary | Action::List
+        ) && self.category != Some(Category::Transfer)
+    }
+
     pub fn valid_for(&self, question: &str) -> bool {
         self.merchant.chars().count() <= 80
             && question
@@ -54,12 +64,38 @@ static EDIT: LazyLock<Regex> = LazyLock::new(|| {
 static CHANGE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:please )?(?:always )?(?:re)?(?:categori[sz]e|classify|move|mark|label|change|set|make|tag|assign|treat|(?:add |create )?rule:?)(?: all)? (.+?) (?:as|to|under|→|->) ([a-z]+)(?: from now on)?$").unwrap()
 });
-static PERIOD: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) static PERIOD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i-u)\b(?:([0-9]{4}-[0-9]{2})|(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?: ([0-9]{4}))?|((?:this|last|previous) month))\b").unwrap()
 });
 static DESCRIPTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)\b(?:at|on|for|from|containing|matching|to)\s+(.+)$"#).unwrap()
 });
+
+/// A keyword like "spending" alone doesn't establish that the question
+/// asks for an unfiltered total (e.g. "Grab spending", "excluding Grab").
+pub(super) static SIMPLE_TOTAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)^(?:how much (?:did i (?:spend|pay|receive|earn)|have i (?:spent|paid|received|earned)|came in)|",
+        r"where did my money go|(?:show (?:me )?|what (?:was|is) )?(?:my )?(?:total )?",
+        r"(?:spending|expenses|outflow|inflow|income|cash ?flow|summary|overview))",
+        r"(?: (?:on|at|from|for|to) [\p{L}\p{N}.'’-]+)?[?.!]*$"
+    ))
+    .unwrap()
+});
+
+/// On model failure, answer only simple, single-subject reads.
+pub(super) fn fallback(question: &str) -> Option<Plan> {
+    let question = question.trim();
+    if !SIMPLE_TOTAL.is_match(question) {
+        return None;
+    }
+    let plan = builtin(question);
+    (matches!(
+        plan.action,
+        Action::Spending | Action::Inflow | Action::Summary
+    ) && !plan.followup)
+        .then_some(plan)
+}
 
 fn category(text: &str) -> Option<Category> {
     Category::ALL
@@ -224,6 +260,7 @@ pub(super) fn builtin(question: &str) -> Plan {
         "income",
         "earn",
         "came in",
+        "did i receive",
         "received",
         "made this month",
     ]) {

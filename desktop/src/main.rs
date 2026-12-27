@@ -2,6 +2,7 @@
 
 mod brokerages;
 mod dashboard;
+mod import;
 mod overview;
 mod portfolio;
 mod review;
@@ -10,6 +11,7 @@ mod style;
 
 use dashboard::{Action, Dashboard};
 use eframe::egui::{self, CentralPanel, Frame, Ui};
+use import::{MonthQueue, QueueAction};
 use open_cfo_core::{Statement, Store};
 use review::{Decision, Review};
 use std::fs;
@@ -58,6 +60,7 @@ struct Workspace {
     store: Store,
     statements: Vec<Statement>,
     dashboard: Dashboard,
+    months: Option<MonthQueue>,
     review: Option<Review>,
     settings: Option<settings::Settings>,
     error: Option<String>,
@@ -73,6 +76,7 @@ impl Workspace {
             store,
             statements,
             dashboard,
+            months: None,
             review: None,
             settings: None,
             error: None,
@@ -99,7 +103,23 @@ impl Workspace {
             }
             return;
         }
-        let result = if let Some(review) = &mut self.review {
+        let result = if let Some(months) = &mut self.months {
+            match months.show(ui) {
+                QueueAction::Cancel => {
+                    self.months = None;
+                    Ok(())
+                }
+                QueueAction::Next => {
+                    months
+                        .next(&self.statements, ui.ctx().clone())
+                        .map(|review| {
+                            self.review = Some(review);
+                            self.months = None;
+                        })
+                }
+                QueueAction::None => Ok(()),
+            }
+        } else if let Some(review) = &mut self.review {
             match review.show(ui, &self.statements) {
                 Decision::Cancel => {
                     if review.has_saved() {
@@ -153,7 +173,7 @@ impl Workspace {
                     && !paths.is_empty()
                 {
                     let automatic = self.store.openai_mode()? == open_cfo_core::ai::Mode::Enabled;
-                    self.review = Some(Review::scan(
+                    self.months = Some(MonthQueue::scan(
                         paths,
                         &self.statements,
                         automatic,

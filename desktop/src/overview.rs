@@ -442,17 +442,11 @@ fn recent(ui: &mut Ui, rows: &[Row<'_>], currency: &str, link: &mut Link) {
                 }
                 ui.horizontal(|ui| {
                     let response = ui.add(
-                        Button::new(
-                            RichText::new(format!("     {}", entry.category))
-                                .size(13.0)
-                                .weak(),
-                        )
+                        Button::new((
+                            style::category_icon(entry.category),
+                            RichText::new(entry.category.to_string()).size(13.0).weak(),
+                        ))
                         .frame_when_inactive(false),
-                    );
-                    ui.painter().circle_filled(
-                        response.rect.left_center() + vec2(8.0, 0.0),
-                        4.0,
-                        style::color(entry.category),
                     );
                     if response.clicked() {
                         *link = Link::Transactions(Some(entry.category));

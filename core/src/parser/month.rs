@@ -1,5 +1,5 @@
 //! Stage one operates on a short first-page header, never on parsed postings.
-use super::{DATES, MONTH, MONTHS, amounts, contains_any, date, issuer};
+use super::{DATES, MONTH, MONTHS, amounts, contains_any, currency, date, issuer};
 use crate::{Error, Result, ai, valid_date};
 use chrono::{Months, NaiveDate};
 use regex::Regex;
@@ -7,11 +7,14 @@ use serde::Serialize;
 use std::sync::LazyLock;
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MonthHint {
     /// Empty means the user must choose a month, not today's month.
     pub month: String,
     pub source: String,
     pub bank: String,
+    pub currency: String,
+    pub currency_defaulted: bool,
 }
 
 pub(super) fn bounds(month: &str) -> Result<(NaiveDate, NaiveDate)> {
@@ -139,12 +142,24 @@ fn local_month(cues: &[MonthCue]) -> Option<String> {
 }
 
 pub fn detect_month(text: &str, filename: &str, automatic: bool) -> MonthHint {
-    preview(text, filename, automatic, ai::choose_month)
+    detect_month_with_settings(text, filename, &ai::Settings::default(), automatic)
 }
 
-fn preview(
+pub fn detect_month_with_settings(
     text: &str,
     filename: &str,
+    settings: &ai::Settings,
+    automatic: bool,
+) -> MonthHint {
+    preview_with_settings(text, filename, settings, automatic, |cues| {
+        ai::choose_month(cues, settings)
+    })
+}
+
+fn preview_with_settings(
+    text: &str,
+    filename: &str,
+    settings: &ai::Settings,
     automatic: bool,
     choose: impl FnOnce(&[MonthCue]) -> Result<String>,
 ) -> MonthHint {
@@ -162,7 +177,9 @@ fn preview(
             !(DATES.find(line).is_some_and(|d| d.start() == 0) && amounts(line).next().is_some())
         })
         .collect();
-    let (bank, month_first) = issuer(&lines.join("\n"));
+    let header = lines.join("\n");
+    let (bank, month_first) = issuer(&header);
+    let currency = currency::detect(&header, bank);
     let mut cues = Vec::new();
     let mut previous = "date";
     for line in lines {
@@ -206,14 +223,16 @@ fn preview(
         bank: bank.into(),
         month: String::new(),
         source: "Choose a month".into(),
+        currency: currency.unwrap_or("SGD").into(),
+        currency_defaulted: currency.is_none(),
     };
-    let requested = automatic && !cues.is_empty();
+    let requested = automatic && !cues.is_empty() && settings.models().month != "local";
     if requested
         && let Ok(month) = choose(&cues)
         && cues.iter().any(|cue| cue.months.contains(&month))
     {
         hint.month = month;
-        hint.source = "OpenAI".into();
+        hint.source = settings.provider.to_string();
         return hint;
     }
     if let Some(month) = local_month(&cues) {
@@ -235,6 +254,38 @@ fn preview(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn preview(
+        text: &str,
+        filename: &str,
+        automatic: bool,
+        choose: impl FnOnce(&[MonthCue]) -> Result<String>,
+    ) -> MonthHint {
+        preview_with_settings(text, filename, &ai::Settings::default(), automatic, choose)
+    }
+
+    #[test]
+    fn provider_gets_only_month_clues_and_local_selection_skips_it() {
+        let text = "DBS Account currency USD\nPeriod April 2026";
+        let mut settings = ai::Settings {
+            provider: ai::Provider::Ollama,
+            ..Default::default()
+        };
+        let hint = preview_with_settings(text, "private.pdf", &settings, true, |cues| {
+            assert_eq!(
+                serde_json::to_value(cues).unwrap(),
+                json!([{"label":"period","months":["2026-04"]}])
+            );
+            Ok("2026-04".into())
+        });
+        assert_eq!(hint.source, "Ollama");
+        assert_eq!(hint.currency, "USD");
+        settings.ollama.month = "local".into();
+        let local = preview_with_settings(text, "private.pdf", &settings, true, |_| panic!());
+        assert_eq!(local.source, "Statement header");
+        assert_eq!(local.month, hint.month);
+        assert_eq!(local.currency, hint.currency);
+    }
 
     #[test]
     fn calendar_bounds_are_strict_and_include_leap_days() {

@@ -14,7 +14,10 @@ enum Request {
         text: String,
         filename: String,
         automatic: bool,
+        #[serde(default)]
+        settings: crate::ai::Settings,
     },
+    Currencies,
     MonthBounds(String),
     Parse {
         text: String,
@@ -22,7 +25,13 @@ enum Request {
         id: String,
         automatic: bool,
         month: Option<String>,
+        currency: Option<String>,
+        #[serde(default)]
+        settings: crate::ai::Settings,
     },
+    AiSettings,
+    SaveAiSettings(crate::ai::Settings),
+    AiModels,
     OpenaiMode,
     ConfigureOpenai(crate::ai::Change),
     Suggest(String),
@@ -74,7 +83,11 @@ fn handle(store: Option<&Store>, request: Request, pdf: &[u8]) -> Result<Vec<u8>
             text,
             filename,
             automatic,
-        } => json(crate::detect_month(&text, &filename, automatic)),
+            settings,
+        } => json(crate::detect_month_with_settings(
+            &text, &filename, &settings, automatic,
+        )),
+        Request::Currencies => json(crate::currency_options()),
         Request::MonthBounds(month) => json(crate::month_bounds(&month)?),
         Request::Parse {
             text,
@@ -82,13 +95,24 @@ fn handle(store: Option<&Store>, request: Request, pdf: &[u8]) -> Result<Vec<u8>
             id,
             automatic,
             month,
+            currency,
+            settings,
         } => {
-            let draft = match month {
-                Some(month) => crate::parse_for_month(&text, &filename, &id, &month)?,
-                None => parse(&text, &filename, &id),
+            let draft = match (month, currency) {
+                (Some(month), Some(currency)) => {
+                    crate::parse_for_import(&text, &filename, &id, &month, &currency)?
+                }
+                (Some(month), None) => crate::parse_for_month(&text, &filename, &id, &month)?,
+                (None, _) => parse(&text, &filename, &id),
             };
-            json(draft.with_openai(automatic))
+            json(draft.with_ai(&settings, automatic))
         }
+        Request::AiSettings => json(store()?.ai_settings()?),
+        Request::SaveAiSettings(settings) => json(store()?.save_ai_settings(&settings)?),
+        Request::AiModels => json(serde_json::json!({
+            "openai": crate::ai::model_options(crate::ai::Provider::OpenAI),
+            "ollama": crate::ai::model_options(crate::ai::Provider::Ollama),
+        })),
         Request::OpenaiMode => json(store()?.openai_mode()?),
         Request::ConfigureOpenai(change) => json(store()?.configure_openai(change)?),
         Request::Suggest(detail) => json(Category::suggest(&detail)),

@@ -20,171 +20,151 @@ struct StatementCurrencyPicker: View {
 }
 
 struct StatementEditor: View {
-    @Binding var statement: Statement
+    @Binding var review: StatementReview
     let warnings: [String]
     let document: () async throws -> Data
+    @State private var showingDetails = false
     @State private var showingPDF = false
-    @State private var monthError: String?
     @State private var filter: StatementFlow.Direction?
     @State private var amounts: [UUID: String] = [:]
-    @FocusState private var editingAmount: UUID?
 
     var body: some View {
-        let flow = try? statement.cashFlow()
-        let directions = Dictionary(zip(statement.entries.map(\.id), flow?.directions ?? []),
-                                    uniquingKeysWith: { first, _ in first })
-        let hasMatches = filter.map { flow?.directions.contains($0) ?? true } ?? true
-        VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text(statement.filename).font(.headline).lineLimit(1).truncationMode(.middle)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 20) {
+                tab("Transactions", details: false)
+                tab("Statement details", details: true)
                 Spacer()
                 Button("View PDF", systemImage: "doc.text.magnifyingglass") { showingPDF = true }
-                    .buttonStyle(CapsuleAction())
-            }
-            HStack(alignment: .top, spacing: 12) {
-                field("Bank", text: $statement.bank)
-                VStack(alignment: .leading) {
-                    Text("Account").foregroundStyle(.secondary)
-                    Picker("Account", selection: $statement.kind) {
-                        ForEach(AccountKind.allCases, id: \.self) { Text($0.rawValue) }
-                    }.labelsHidden()
-                }
-                VStack(alignment: .leading) {
-                    Text("Currency").foregroundStyle(.secondary)
-                    StatementCurrencyPicker(currency: $statement.currency)
-                }
-                VStack(alignment: .leading) {
-                    Text("Statement month").foregroundStyle(.secondary)
-                    StatementMonthPicker(month: Binding(get: { statement.month }, set: { month in
-                        do {
-                            try statement.assignMonth(month)
-                            monthError = nil
-                        } catch { monthError = error.localizedDescription }
-                    }))
+                    .buttonStyle(.plain).foregroundStyle(Color.action).help(review.statement.filename)
+                if !showingDetails {
+                    Button("Add row", systemImage: "plus") {
+                        filter = nil
+                        let row = Entry(date: review.statement.end, detail: "", cents: 0)
+                        review.statement.entries.insert(row, at: 0)
+                    }.buttonStyle(CapsuleAction())
                 }
             }
-            if let monthError { Text(monthError).foregroundStyle(Color.outgoing) }
+            .background(alignment: .bottom) { Color.rule.frame(height: 1) }
             if !warnings.isEmpty {
-                Label(warnings.joined(separator: " "), systemImage: "exclamationmark.triangle")
-                    .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            }
-            if let flow {
-                HStack(spacing: 6) {
-                    flowButton(nil, "All rows", value: statement.entries.count.formatted(), color: .action)
-                    flowButton(.inflow, "Inflow", value: money(flow.inflow, statement.currency), color: .incoming)
-                    flowButton(.outflow, "Outflow", value: money(flow.outflow, statement.currency), color: .outgoing)
-                    flowButton(.transfer, "Transfers", value: flow.directions.filter { $0 == .transfer }.count.formatted(),
-                               color: .muted)
-                }
-            } else {
-                Text("Statement totals unavailable.").foregroundStyle(Color.outgoing)
-            }
-            HStack {
-                Text("Statement totals exclude transfers. Use negative amounts for outflows.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Add row", systemImage: "plus") {
-                    filter = nil
-                    let row = Entry(date: statement.end, detail: "", cents: 0)
-                    statement.entries.insert(row, at: 0)
-                }.buttonStyle(CapsuleAction())
-            }
-            ScrollViewReader { scroll in
                 ScrollView {
-                    LazyVStack(spacing: 5) {
-                        if statement.entries.isEmpty || (!hasMatches && editingAmount == nil) {
-                            Text(statement.entries.isEmpty ? "No transactions found. Add a row to get started." : "No matching transactions.")
-                                .foregroundStyle(Color.muted).padding(.vertical)
-                        }
-                        ForEach($statement.entries) { $entry in
-                            let id = entry.id
-                            let direction = directions[id]
-                            // Keep the amount field mounted through “-”, zero and sign changes.
-                            if filter == nil || direction == filter || editingAmount == id || flow == nil {
-                                EditableEntry(entry: $entry, direction: direction, amount: $amounts[id],
-                                              editingAmount: $editingAmount) {
-                                    amounts[id] = nil
-                                    statement.entries.removeAll { $0.id == id }
-                                }
-                            }
-                        }
-                    }
-                }
-                .id(filter)
-                .onChange(of: statement.entries.count) { old, new in
-                    if new > old, let first = statement.entries.first { scroll.scrollTo(first.id, anchor: .top) }
-                }
+                    Label(warnings.joined(separator: " "), systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 46).padding(.top, 8)
             }
-            if let message = statement.validationError {
+            if showingDetails {
+                StatementDetails(statement: $review.statement)
+            } else if let flow = review.flow {
+                transactions(flow)
+            }
+            if let message = review.validationError {
                 HStack {
-                    Label(message, systemImage: "info.circle").foregroundStyle(.secondary)
-                    if filter != nil {
-                        Button("Show all rows") { filter = nil }.buttonStyle(.link)
+                    Label(message, systemImage: "info.circle").foregroundStyle(Color.outgoing)
+                    if review.flow?.detailsError != nil {
+                        if !showingDetails { Button("Edit details") { showingDetails = true } }
+                    } else if showingDetails || filter != nil {
+                        Button("Show all rows") { showingDetails = false; filter = nil }
                     }
-                }
+                }.font(.callout).buttonStyle(.link).padding(.vertical, 5)
             }
         }
-        .padding(18)
+        .padding(.horizontal, 20)
         .sheet(isPresented: $showingPDF) { DocumentSheet(load: document) }
+    }
+
+    private func tab(_ title: String, details: Bool) -> some View {
+        let selected = showingDetails == details
+        return Button { showingDetails = details } label: {
+            Text(title).fontWeight(.medium).foregroundStyle(selected ? Color.ink : .muted)
+                .frame(height: 52).contentShape(Rectangle())
+                .overlay(alignment: .bottom) {
+                    if selected { Capsule().fill(Color.action).frame(height: 2) }
+                }
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private func transactions(_ flow: StatementFlow) -> some View {
+        let statement = review.statement
+        HStack(spacing: 4) {
+            flowButton(nil, "All", value: statement.entries.count.formatted(), color: .action)
+            Spacer(minLength: 0)
+            flowButton(.inflow, "Inflow", value: money(flow.inflow, statement.currency), color: .incoming)
+            Spacer(minLength: 0)
+            flowButton(.outflow, "Outflow", value: money(flow.outflow, statement.currency), color: .outgoing)
+            Spacer(minLength: 0)
+            flowButton(.transfer, "Transfers", value: flow.transfers.formatted(), color: .muted)
+        }.padding(.vertical, 10)
+        HStack(spacing: 12) {
+            Text("Date").frame(width: 88, alignment: .leading)
+            Text("Description").frame(maxWidth: .infinity, alignment: .leading)
+            Text("Category").frame(width: 146, alignment: .leading)
+            Text("Amount").padding(.trailing, 2).frame(width: 104, alignment: .trailing)
+                .help("Use negative amounts for outflows. Totals exclude transfers.")
+            Color.clear.frame(width: 16, height: 1)
+        }
+        .font(.callout).foregroundStyle(Color.muted).padding(.horizontal, 8).frame(height: 30)
+        .background(Color.sidebar).overlay(alignment: .bottom) { Color.rule.frame(height: 1) }
+        .fixedSize(horizontal: false, vertical: true).zIndex(1)
+
+        ReviewTable(entries: $review.statement.entries, amounts: $amounts, flow: flow, filter: filter)
+            .clipped()
     }
 
     private func flowButton(_ direction: StatementFlow.Direction?, _ title: String,
                             value: String, color: Color) -> some View {
         let selected = filter == direction
         return Button {
-            editingAmount = nil
             filter = selected ? nil : direction
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.callout).foregroundStyle(Color.muted)
-                Text(value).font(.system(size: 15, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 5) {
+                if direction == .inflow || direction == .outflow {
+                    Image(systemName: direction == .inflow ? "arrow.down.left" : "arrow.up.right")
+                        .font(.caption.weight(.semibold)).foregroundStyle(color)
+                }
+                Text(title).foregroundStyle(selected ? color : Color.muted)
+                Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(color)
+                    .minimumScaleFactor(0.65)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? color.opacity(0.08) : Color.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? color : Color.rule))
+            .lineLimit(1).padding(.horizontal, 9).frame(height: 30)
+            .background(selected ? color.opacity(0.10) : Color.clear, in: Capsule())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help("\(title): \(value) · Click to filter transactions")
-    }
-
-    private func field(_ label: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading) {
-            Text(label).foregroundStyle(.secondary)
-            TextField(label, text: text)
-        }
+        .help("\(title): \(value) · Filter transactions. Transfers are excluded from totals.")
     }
 }
 
-private struct EditableEntry: View {
-    @Binding var entry: Entry
-    let direction: StatementFlow.Direction?
-    @Binding var amount: String?
-    @FocusState.Binding var editingAmount: UUID?
-    let remove: () -> Void
+private struct StatementDetails: View {
+    @Binding var statement: Statement
+    @State private var monthError: String?
 
     var body: some View {
-        HStack {
-            TextField("YYYY-MM-DD", text: $entry.date).frame(width: 94)
-            TextField("Description", text: $entry.detail)
-            CategoryPicker(selection: $entry.category).frame(width: 154)
-            TextField("±0.00", text: Binding(get: {
-                amount ?? (entry.cents == 0 ? "" : "\(Decimal(entry.cents) / 100)")
-            }, set: { text in
-                amount = text
-                entry.cents = Entry.parseCents(text) ?? 0
-            }))
-                .focused($editingAmount, equals: entry.id)
-                .foregroundStyle(direction == .inflow ? Color.incoming : direction == .outflow ? Color.outgoing : Color.ink)
-                .multilineTextAlignment(.trailing).monospacedDigit().frame(width: 96)
-            Button("Remove row", systemImage: "minus.circle", action: remove)
-                .buttonStyle(.borderless).labelStyle(.iconOnly)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Label(statement.filename, systemImage: "doc.text").font(.headline)
+                Divider()
+                LabeledContent("Bank") {
+                    TextField("Bank name", text: $statement.bank)
+                        .textFieldStyle(.roundedBorder).controlSize(.large).frame(width: 188)
+                }
+                Divider()
+                LabeledContent("Account") {
+                    Picker("Account", selection: $statement.kind) {
+                        ForEach(AccountKind.allCases, id: \.self) { Text($0.rawValue) }
+                    }.labelsHidden().frame(width: 188)
+                }
+                Divider()
+                LabeledContent("Currency") { StatementCurrencyPicker(currency: $statement.currency) }
+                Divider()
+                LabeledContent("Statement month") {
+                    StatementMonthPicker(month: Binding(get: { statement.month }, set: { month in
+                        do { try statement.assignMonth(month); monthError = nil }
+                        catch { monthError = error.localizedDescription }
+                    }))
+                }
+                if let monthError { Text(monthError).foregroundStyle(Color.outgoing) }
+            }.padding(.vertical, 24).controlSize(.large)
         }
-        .padding(2)
-        .background(entry.valid ? Color.clear : Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
     }
 }
 

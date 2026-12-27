@@ -58,7 +58,7 @@ struct StatementInspector: View {
             DocumentSheet { try await library.document(statement.id) }
         }
         .sheet(item: $editing) { statement in
-            EditSheet(library: library, statement: statement)
+            EditSheet(library: library, review: StatementReview(statement))
         }
         .alert("Remove statement?", isPresented: Binding(get: { removing != nil }, set: { _ in removing = nil }),
                presenting: removing) { statement in
@@ -111,15 +111,15 @@ struct StatementInspector: View {
 
 private struct EditSheet: View {
     let library: Library
-    @State var statement: Statement
+    @State var review: StatementReview
     @State private var error: String?
     @State private var saving = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack {
-            StatementEditor(statement: $statement, warnings: []) {
-                try await library.document(statement.id)
+            StatementEditor(review: $review, warnings: []) {
+                try await library.document(review.statement.id)
             }
             Divider()
             HStack {
@@ -131,11 +131,11 @@ private struct EditSheet: View {
                     Task {
                         defer { saving = false }
                         do {
-                            try await library.save(statement)
+                            try await library.save(review.statement)
                             dismiss()
                         } catch { self.error = error.localizedDescription }
                     }
-                }.disabled(statement.validationError != nil).buttonStyle(CapsuleAction(prominent: true))
+                }.disabled(review.validationError != nil).buttonStyle(CapsuleAction(prominent: true))
             }.padding()
         }.frame(minWidth: 650, minHeight: 500).background(Color.paper).tint(Color.action).disabled(saving)
     }

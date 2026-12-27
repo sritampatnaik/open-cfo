@@ -7,7 +7,8 @@ private struct Draft: Identifiable {
     var preview: (id: String, hint: MonthHint)?
     var month = ""
     var currency = "SGD"
-    var statement: Statement?
+    var review: StatementReview?
+    var statement: Statement? { review?.statement }
     var warnings: [String] = []
     var error: String?
     var included = true
@@ -19,9 +20,9 @@ private struct Draft: Identifiable {
         if saved { return "Imported" }
         if let error { return error }
         guard let statement else { return "Waiting…" }
-        if statement.validationError != nil { return "Needs details" }
+        if review?.validationError != nil { return "Needs details" }
         let count = statement.entries.count
-        return "\(statement.bank) · \(monthLabel(statement.month)) · \(count) \(count == 1 ? "row" : "rows")"
+        return "\(statement.bank) · \(statement.month) · \(count) \(count == 1 ? "row" : "rows")"
     }
 }
 
@@ -158,9 +159,10 @@ struct ImportSheet: View {
                         }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(draft.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                            Text(draft.status).font(.caption)
+                            Text(draft.status).font(.caption).help(draft.status)
                                 .foregroundStyle(selection == draft.id ? .primary : .secondary)
-                                .lineLimit(2)
+                                .lineLimit(draft.error == nil ? 1 : 2)
+                                .truncationMode(.middle)
                         }
                     }.tag(draft.id).padding(.vertical, 4)
                 }
@@ -184,7 +186,7 @@ struct ImportSheet: View {
                 Button("Import \(pending.count)") { Task { await save() } }
                     .buttonStyle(CapsuleAction(prominent: true))
                     .disabled(processed != drafts.count || pending.isEmpty ||
-                              pending.contains { $0.statement?.validationError != nil })
+                              pending.contains { $0.review?.validationError != nil })
             }.padding().disabled(saving)
         }
     }
@@ -196,9 +198,9 @@ struct ImportSheet: View {
         } else if let error = draft.error {
             ContentUnavailableView("File skipped", systemImage: "doc.badge.ellipsis",
                                    description: Text(error))
-        } else if let statement = Binding($drafts[index].statement) {
-            StatementEditor(statement: statement, warnings: draft.warnings) {
-                try await reader.original(draft.url, matching: statement.wrappedValue.id)
+        } else if let review = Binding($drafts[index].review) {
+            StatementEditor(review: review, warnings: draft.warnings) {
+                try await reader.original(draft.url, matching: review.wrappedValue.statement.id)
             }
         } else {
             ProgressView("Reading transactions…")
@@ -229,7 +231,7 @@ struct ImportSheet: View {
                                                           month: draft.month, currency: draft.currency, matching: preview.id)
                     try Task.checkCancellation()
                     seen.insert(result.statement.id)
-                    drafts[index].statement = result.statement
+                    drafts[index].review = StatementReview(result.statement)
                     drafts[index].warnings = result.warnings
                     if let match = try known[result.statement.month]?.first(where: result.statement.resembles) {
                         drafts[index].warnings.insert("Possible duplicate of \(match.filename). Unchecked to avoid double counting.", at: 0)

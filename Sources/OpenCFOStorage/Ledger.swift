@@ -69,6 +69,26 @@ public struct Statement: Codable, Identifiable, Sendable, Equatable {
     public func resembles(_ other: Statement) throws -> Bool {
         try RustCore.call("resembles", [self, other])
     }
+
+    public func cashFlow() throws -> StatementFlow {
+        try RustCore.call("statementFlow", self)
+    }
+}
+
+public struct StatementFlow: Decodable, Sendable {
+    public enum Direction: String, Decodable, Sendable {
+        case inflow, outflow, transfer, unassigned
+    }
+
+    private let inflowCents: Decimal
+    private let outflowCents: Decimal
+    public let directions: [Direction]
+    public var inflow: Decimal { inflowCents / 100 }
+    public var outflow: Decimal { outflowCents / 100 }
+
+    private enum CodingKeys: String, CodingKey {
+        case inflowCents = "inflow", outflowCents = "outflow", directions
+    }
 }
 
 public struct ParseResult: Decodable, Sendable {

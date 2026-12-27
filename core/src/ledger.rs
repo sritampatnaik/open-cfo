@@ -241,6 +241,42 @@ impl Entry {
     pub fn month(&self) -> &str {
         self.date.get(..7).unwrap_or_default()
     }
+
+    // The editor can contain zero while a signed amount is being typed.
+    fn add_cash_flow(&self, inflow: &mut i128, outflow: &mut i128) -> Direction {
+        if self.category == Category::Transfer {
+            return Direction::Transfer;
+        }
+        match self.cents.cmp(&0) {
+            std::cmp::Ordering::Greater => {
+                *inflow += i128::from(self.cents);
+                Direction::Inflow
+            }
+            std::cmp::Ordering::Less => {
+                *outflow -= i128::from(self.cents);
+                Direction::Outflow
+            }
+            std::cmp::Ordering::Equal => Direction::Unassigned,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    Inflow,
+    Outflow,
+    Transfer,
+    Unassigned,
+}
+
+/// A single statement's full activity, in cents, in original row order.
+/// Unlike the dashboard this includes postings outside the filing month.
+#[derive(Debug, Serialize)]
+pub struct StatementFlow {
+    pub inflow: i128,
+    pub outflow: i128,
+    pub directions: Vec<Direction>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,6 +292,20 @@ pub struct Statement {
 }
 
 impl Statement {
+    pub fn cash_flow(&self) -> StatementFlow {
+        let (mut inflow, mut outflow) = (0, 0);
+        let directions = self
+            .entries
+            .iter()
+            .map(|e| e.add_cash_flow(&mut inflow, &mut outflow))
+            .collect();
+        StatementFlow {
+            inflow,
+            outflow,
+            directions,
+        }
+    }
+
     pub fn month(&self) -> &str {
         self.end.get(..7).unwrap_or_default()
     }
@@ -393,15 +443,8 @@ impl MonthSummary {
 
     fn push(&mut self, row: &Entry) {
         self.entries.push(row.clone());
-        if row.category == Category::Transfer {
-            return;
-        }
-        let amount = i128::from(row.cents);
-        if amount > 0 {
-            self.inflow += amount;
-        } else {
-            self.outflow -= amount;
-            *self.spending.entry(row.category).or_insert(0) -= amount;
+        if row.add_cash_flow(&mut self.inflow, &mut self.outflow) == Direction::Outflow {
+            *self.spending.entry(row.category).or_insert(0) -= i128::from(row.cents);
         }
     }
 }

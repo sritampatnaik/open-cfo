@@ -49,6 +49,22 @@ final class StatementTests: XCTestCase {
         XCTAssertEqual(statement.month, "2024-02")
     }
 
+    func testStatementReviewFlowUsesAllPostingDatesAndLiveEdits() throws {
+        var draft = try parse(example).statement
+        let flow = try draft.cashFlow()
+        XCTAssertEqual(flow.directions, [.outflow, .inflow, .outflow, .transfer])
+        XCTAssertEqual(flow.inflow, Decimal(110043) / 100)
+        XCTAssertEqual(flow.outflow, Decimal(1731) / 100)
+        draft.entries[0].cents = 125
+        draft.entries[1].category = .transfer
+        draft.entries[2].cents = 0
+        let edited = try draft.cashFlow()
+        XCTAssertEqual(edited.directions, [.inflow, .transfer, .unassigned, .transfer])
+        XCTAssertEqual(edited.inflow, Decimal(125) / 100)
+        XCTAssertEqual(edited.outflow, 0)
+        XCTAssertNotNil(draft.validationError)
+    }
+
     func testOpenAIDefaultsToOfflineAndRejectsInvalidKeys() async throws {
         let store = try StatementStore()
         let mode = try await store.openAIMode()

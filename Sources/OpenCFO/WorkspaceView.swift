@@ -130,6 +130,7 @@ struct WorkspaceView: View {
     }
 
     private func toggleChat() {
+        searching = false
         withAnimation(.snappy(duration: 0.22)) {
             library.closeInspector()
             chatSidebar = nil

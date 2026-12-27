@@ -35,7 +35,13 @@ struct ChatPanel: View {
         }
         .background(Color.sidebar)
         .overlay(alignment: .leading) { Color.rule.frame(width: 1) }
-        .onAppear { composing = true }
+        .defaultFocus($composing, true)
+        .task {
+            // The sidebar search field can still be resigning first responder
+            // during the presentation transaction.
+            await Task.yield()
+            if !Task.isCancelled { composing = true }
+        }
         .onChange(of: chat.applying) { _, applying in
             if !applying { composing = true }
         }

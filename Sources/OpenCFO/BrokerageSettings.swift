@@ -52,24 +52,26 @@ struct BrokerageSettings: View {
 
 struct BrokerLogo: View {
     let provider: String
-    var size: CGFloat = 38
+    let name: String
+    @Environment(\.colorScheme) private var colorScheme
 
     private static let images = ["saxo", "endowus"].reduce(into: [String: NSImage]()) { images, key in
         if let data = try? StatementStore.brokerLogo(key) { images[key] = NSImage(data: data) }
     }
 
     var body: some View {
-        Group {
-            if let image = Self.images[provider] {
-                Image(nsImage: image).resizable().scaledToFit()
-            } else {
-                Image(systemName: "building.columns").foregroundStyle(Color.action)
-            }
+        if let image = Self.images[provider] {
+            let dark = colorScheme == .dark
+            Image(nsImage: image)
+                .renderingMode(.original).resizable().interpolation(.high).scaledToFit()
+                .frame(width: 94, height: 34, alignment: dark ? .center : .leading)
+                .padding(.horizontal, dark ? 8 : 0)
+                .padding(.vertical, dark ? 5 : 0)
+                .background(dark ? Color.white : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                .accessibilityLabel(name)
+        } else {
+            Text(name).fontWeight(.medium)
         }
-        .frame(width: size, height: size)
-        .background(Color.highlight)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
-        .accessibilityHidden(true)
     }
 }
 
@@ -87,14 +89,11 @@ private struct BrokerCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 12) {
-                BrokerLogo(provider: provider.id)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(provider.name).font(.system(size: 16, weight: .medium))
-                    if let snapshot {
-                        Text("Updated \(snapshot.updated)").font(.callout).foregroundStyle(Color.muted)
-                    } else {
-                        Text("Not connected").font(.callout).foregroundStyle(Color.muted)
-                    }
+                BrokerLogo(provider: provider.id, name: provider.name)
+                if let snapshot {
+                    Text("Updated \(snapshot.updated)").font(.callout).foregroundStyle(Color.muted)
+                } else {
+                    Text("Not connected").font(.callout).foregroundStyle(Color.muted)
                 }
                 Spacer()
                 if let progress {

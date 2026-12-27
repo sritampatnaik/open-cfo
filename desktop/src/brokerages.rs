@@ -183,8 +183,7 @@ fn card(
     form: &mut Option<Form>,
 ) -> Option<Action> {
     ui.horizontal(|ui| {
-        reports::logo(ui, provider.id);
-        ui.heading(provider.name);
+        reports::logo(ui, provider.id, provider.name);
         ui.weak(if account.is_some() {
             "Connected"
         } else {
@@ -441,14 +440,20 @@ fn setup_login_and_connected_cards_fit_at_minimum_size() {
     let mut page = Brokerages::default();
     render(
         &mut page,
-        &["Connect", "Endowus", "Upload PDF", "Find your statements"],
+        &[
+            "Connect",
+            "Monthly statements",
+            "Upload PDF",
+            "Find your statements",
+        ],
     );
     for id in ["saxo", "endowus"] {
         let key = egui::Id::unique(("broker-logo", id));
-        assert!(
-            ctx.data(|data| data.get_temp::<egui::TextureHandle>(key))
-                .is_some()
-        );
+        let texture = ctx
+            .data(|data| data.get_temp::<egui::TextureHandle>(key))
+            .unwrap();
+        let [width, height] = texture.resolution();
+        assert!(width >= 2 * height, "{id} should be a wide wordmark");
     }
     let reports = &mut page.snapshot.as_mut().unwrap().reports;
     reports.months = vec!["2023-09".into(), "2023-07".into()];

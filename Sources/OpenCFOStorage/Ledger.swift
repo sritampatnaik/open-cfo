@@ -69,6 +69,50 @@ public struct Statement: Codable, Identifiable, Sendable, Equatable {
     public func resembles(_ other: Statement) throws -> Bool {
         try RustCore.call("resembles", [self, other])
     }
+
+    public func cashFlow() throws -> StatementFlow {
+        try RustCore.call("statementFlow", self)
+    }
+}
+
+public struct StatementFlow: Decodable, Sendable {
+    public enum Direction: String, Decodable, Sendable {
+        case inflow, outflow, transfer, unassigned
+    }
+
+    private let inflowCents: Decimal
+    private let outflowCents: Decimal
+    public let directions: [Direction]
+    public let transfers: Int
+    public let invalidRows: Set<Int>
+    public let detailsError: String?
+    public let rowsError: String?
+    public var inflow: Decimal { inflowCents / 100 }
+    public var outflow: Decimal { outflowCents / 100 }
+
+    private enum CodingKeys: String, CodingKey {
+        case inflowCents = "inflow", outflowCents = "outflow", directions
+        case transfers, invalidRows = "invalid_rows", detailsError = "details_error", rowsError = "rows_error"
+    }
+}
+
+/// Shared by the editor, queue and save controls. Scrolling and filtering
+/// read a snapshot; only a change to this PDF crosses the Rust bridge.
+public struct StatementReview: Sendable {
+    public var statement: Statement {
+        didSet { flow = try? statement.cashFlow() }
+    }
+    public private(set) var flow: StatementFlow?
+
+    public init(_ statement: Statement) {
+        self.statement = statement
+        flow = try? statement.cashFlow()
+    }
+
+    public var validationError: String? {
+        guard let flow else { return "Unable to check statement totals." }
+        return flow.detailsError ?? flow.rowsError
+    }
 }
 
 public struct ParseResult: Decodable, Sendable {

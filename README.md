@@ -160,11 +160,15 @@ writing simulated balances or credentials to the ledger or keyring.
    Currency detection runs on your device. If the header is missing or
    ambiguous, the dropdown defaults to **SGD**. You can change the currency
    before Next or in review. This changes the currency label, not the amounts.
-3. Click **Next** to extract transactions from the selected files. Compare
-   each draft with the original (**View PDF** on native Mac). Check the bank,
-   account type, currency, signs and rows. Use the category icons and labels
-   to correct suggestions. Negative amounts are outflows. Nothing is saved
-   until you click **Import**. PDFs are filed under your selected month.
+3. Click **Next** to extract transactions from the selected files. Review opens
+   on **Transactions**. Compare each draft with the original (**View PDF** on
+   native Mac). Check the bank, account type, currency and filing month in
+   **Statement details**. Select **Inflow**, **Outflow** or **Transfers** to
+   inspect those rows, then **All** to see everything.
+   The totals cover the entire selected PDF, even across months, and update
+   as you edit amounts or categories. Negative amounts are outflows.
+   Filtering doesn’t change what gets imported. Nothing is saved until you
+   click **Import**. PDFs are filed under your selected month.
    Transactions appear in their own calendar month, with a link back to the
    source even for cross-month statements. Each currency has separate totals.
    Transfers are visible but excluded from cash flow and category spending.

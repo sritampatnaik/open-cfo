@@ -49,6 +49,43 @@ final class StatementTests: XCTestCase {
         XCTAssertEqual(statement.month, "2024-02")
     }
 
+    func testStatementReviewFlowUsesAllPostingDatesAndLiveEdits() throws {
+        var draft = try parse(example).statement
+        let flow = try draft.cashFlow()
+        XCTAssertEqual(flow.directions, [.outflow, .inflow, .outflow, .transfer])
+        XCTAssertEqual(flow.inflow, Decimal(110043) / 100)
+        XCTAssertEqual(flow.outflow, Decimal(1731) / 100)
+        draft.entries[0].cents = 125
+        draft.entries[1].category = .transfer
+        draft.entries[2].cents = 0
+        let edited = try draft.cashFlow()
+        XCTAssertEqual(edited.directions, [.inflow, .transfer, .unassigned, .transfer])
+        XCTAssertEqual(edited.inflow, Decimal(125) / 100)
+        XCTAssertEqual(edited.outflow, 0)
+        XCTAssertNotNil(draft.validationError)
+    }
+
+    func testReviewSnapshotFollowsNestedEditsAndKeepsValidationInSync() throws {
+        var review = StatementReview(try parse(example).statement)
+        XCTAssertNil(review.validationError)
+        XCTAssertEqual(review.flow?.transfers, 1)
+        review.statement.entries[0].detail = ""
+        review.statement.entries[2].cents = 0
+        XCTAssertEqual(review.flow?.invalidRows, [0, 2])
+        XCTAssertEqual(review.validationError, review.statement.validationError)
+        review.statement.bank = ""
+        XCTAssertEqual(review.flow?.detailsError, review.statement.validationError)
+        review.statement.bank = "DBS"
+        review.statement.entries.removeFirst()
+        XCTAssertEqual(review.flow?.invalidRows, [1])
+        review.statement.entries[1].cents = -1200
+        review.statement.entries[2].category = .bills
+        XCTAssertEqual(review.flow?.transfers, 0)
+        XCTAssertEqual(review.flow?.outflow, 112)
+        XCTAssertNil(review.validationError)
+        XCTAssertEqual(review.validationError, review.statement.validationError)
+    }
+
     func testOpenAIDefaultsToOfflineAndRejectsInvalidKeys() async throws {
         let store = try StatementStore()
         let mode = try await store.openAIMode()

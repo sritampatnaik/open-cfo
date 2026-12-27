@@ -1,6 +1,6 @@
 use open_cfo_core::{
-    AccountKind, Category, Entry, Error, MonthSummary, Statement, Store, currencies, digest,
-    months, parse,
+    AccountKind, Category, Direction, Entry, Error, MonthSummary, Statement, Store, currencies,
+    digest, months, parse,
 };
 use rusqlite::{Connection, params};
 
@@ -96,6 +96,40 @@ fn monthly_views_agree_on_dates_transfers_and_currencies() {
         serde_json::to_value(&summary).unwrap(),
         serde_json::to_value(&grouped["2026-01"]["SGD"]).unwrap()
     );
+}
+
+#[test]
+fn statement_review_tracks_corrections_across_dates_without_counting_transfers() {
+    use Direction::*;
+    let mut statement = sample();
+    let flow = statement.cash_flow();
+    assert_eq!((flow.inflow, flow.outflow), (110043, 1731));
+    assert_eq!(flow.directions, [Outflow, Inflow, Outflow, Transfer]);
+
+    statement.entries[0].cents = 0;
+    statement.entries[1].category = Category::Transfer;
+    statement.entries[2].cents = 1231; // corrected to a refund
+    statement.entries[3].category = Category::Bills;
+    let flow = statement.cash_flow();
+    assert_eq!(flow.directions, [Unassigned, Transfer, Inflow, Outflow]);
+    assert_eq!((flow.inflow, flow.outflow), (1231, 10000));
+    assert_eq!(flow.transfers, 1);
+    assert_eq!(flow.invalid_rows, [0]);
+    assert_eq!(flow.rows_error, statement.validation_error());
+    assert!(flow.details_error.is_none());
+
+    statement.entries.remove(0);
+    statement
+        .entries
+        .push(Entry::new("2026-01-06".into(), "Cafe".into(), -99));
+    let flow = statement.cash_flow();
+    let month = MonthSummary::new(&[statement.clone()], "2026-01", "SGD");
+    assert_eq!((flow.inflow, flow.outflow), (month.inflow, month.outflow));
+    assert_eq!(flow.outflow, 10099);
+    statement.entries.clear();
+    let empty = statement.cash_flow();
+    assert_eq!((empty.inflow, empty.outflow), (0, 0));
+    assert!(empty.directions.is_empty());
 }
 
 #[test]

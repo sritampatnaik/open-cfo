@@ -241,7 +241,49 @@ impl Entry {
     pub fn month(&self) -> &str {
         self.date.get(..7).unwrap_or_default()
     }
+
+    // The editor can contain zero while a signed amount is being typed.
+    fn add_cash_flow(&self, inflow: &mut i128, outflow: &mut i128) -> Direction {
+        if self.category == Category::Transfer {
+            return Direction::Transfer;
+        }
+        match self.cents.cmp(&0) {
+            std::cmp::Ordering::Greater => {
+                *inflow += i128::from(self.cents);
+                Direction::Inflow
+            }
+            std::cmp::Ordering::Less => {
+                *outflow -= i128::from(self.cents);
+                Direction::Outflow
+            }
+            std::cmp::Ordering::Equal => Direction::Unassigned,
+        }
+    }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    Inflow,
+    Outflow,
+    Transfer,
+    Unassigned,
+}
+
+/// A single statement's full activity, in cents, in original row order.
+/// Unlike the dashboard this includes postings outside the filing month.
+#[derive(Debug, Serialize)]
+pub struct StatementFlow {
+    pub inflow: i128,
+    pub outflow: i128,
+    pub directions: Vec<Direction>,
+    pub transfers: usize,
+    pub invalid_rows: Vec<usize>,
+    pub details_error: Option<&'static str>,
+    pub rows_error: Option<&'static str>,
+}
+
+const INVALID_ROWS: &str = "Check transaction dates, descriptions and amounts.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Statement {
@@ -256,11 +298,44 @@ pub struct Statement {
 }
 
 impl Statement {
+    pub fn cash_flow(&self) -> StatementFlow {
+        let (mut inflow, mut outflow) = (0, 0);
+        let mut transfers = 0;
+        let mut directions = Vec::with_capacity(self.entries.len());
+        let mut invalid_rows = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            let direction = entry.add_cash_flow(&mut inflow, &mut outflow);
+            transfers += usize::from(direction == Direction::Transfer);
+            directions.push(direction);
+            if !entry.valid() {
+                invalid_rows.push(index);
+            }
+        }
+        StatementFlow {
+            inflow,
+            outflow,
+            directions,
+            transfers,
+            details_error: self.details_error(),
+            rows_error: (!invalid_rows.is_empty()).then_some(INVALID_ROWS),
+            invalid_rows,
+        }
+    }
+
     pub fn month(&self) -> &str {
         self.end.get(..7).unwrap_or_default()
     }
 
     pub fn validation_error(&self) -> Option<&'static str> {
+        self.details_error().or_else(|| {
+            self.entries
+                .iter()
+                .any(|entry| !entry.valid())
+                .then_some(INVALID_ROWS)
+        })
+    }
+
+    fn details_error(&self) -> Option<&'static str> {
         if self.bank.trim().is_empty() {
             return Some("Enter the bank name.");
         }
@@ -273,10 +348,7 @@ impl Statement {
         if !valid_date(&self.start) || !valid_date(&self.end) || self.start > self.end {
             return Some("Choose a valid statement month.");
         }
-        self.entries
-            .iter()
-            .any(|entry| !entry.valid())
-            .then_some("Check transaction dates, descriptions and amounts.")
+        None
     }
 
     pub fn resembles(&self, other: &Self) -> bool {
@@ -393,15 +465,8 @@ impl MonthSummary {
 
     fn push(&mut self, row: &Entry) {
         self.entries.push(row.clone());
-        if row.category == Category::Transfer {
-            return;
-        }
-        let amount = i128::from(row.cents);
-        if amount > 0 {
-            self.inflow += amount;
-        } else {
-            self.outflow -= amount;
-            *self.spending.entry(row.category).or_insert(0) -= amount;
+        if row.add_cash_flow(&mut self.inflow, &mut self.outflow) == Direction::Outflow {
+            *self.spending.entry(row.category).or_insert(0) -= i128::from(row.cents);
         }
     }
 }

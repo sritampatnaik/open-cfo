@@ -12,13 +12,19 @@ mod tests;
 pub use oauth::cancel;
 
 #[derive(Clone, Debug, Serialize)]
+pub struct SetupStep {
+    pub title: &'static str,
+    pub detail: &'static str,
+    pub url: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Provider {
     pub id: &'static str,
     pub name: &'static str,
-    pub setup_url: &'static str,
+    pub steps: &'static [SetupStep],
     pub guide_url: &'static str,
-    pub instructions: &'static str,
     pub redirect: &'static str,
     #[serde(skip)]
     session: fn(Grant) -> Result<Session>,

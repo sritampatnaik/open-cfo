@@ -41,7 +41,13 @@ public struct Portfolio: Decodable, Sendable {
 }
 
 public struct BrokerProvider: Decodable, Identifiable, Sendable {
-    public let id, name, setupUrl, guideUrl, instructions, redirect: String
+    public struct SetupStep: Decodable, Sendable {
+        public let title, detail: String
+        public let url: URL?
+    }
+
+    public let id, name, guideUrl, redirect: String
+    public let steps: [SetupStep]
 }
 
 public struct BrokerSnapshot: Decodable, Identifiable, Sendable {

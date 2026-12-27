@@ -1,5 +1,5 @@
 //! Personal Saxo OpenAPI application. The only POST is the OAuth token grant.
-use super::{Account, Cash, Grant, Holding, Provider, RECONNECT, Session, oauth};
+use super::{Account, Cash, Grant, Holding, Provider, RECONNECT, Session, SetupStep, oauth};
 use crate::{Error, Result, worth::code};
 use chrono::{DateTime, Utc};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -13,9 +13,24 @@ use std::{
 pub(super) const PROVIDER: Provider = Provider {
     id: "saxo",
     name: "Saxo",
-    setup_url: "https://www.developer.saxo/openapi/appmanagement#/",
+    steps: &[
+        SetupStep {
+            title: "Create a Saxo developer account",
+            detail: "Create and test a SIM app in the developer portal.",
+            url: Some("https://www.developer.saxo/accounts/sim/signup"),
+        },
+        SetupStep {
+            title: "Request a read-only LIVE app",
+            detail: "In Live Apps, link your funded account held directly with Saxo.",
+            url: Some("https://www.developer.saxo/openapi/appmanagement#/"),
+        },
+        SetupStep {
+            title: "Choose Authorization Code Grant (PKCE)",
+            detail: "Skip plain Code. Register this redirect URL without a port.",
+            url: None,
+        },
+    ],
     guide_url: "https://www.developer.saxo/openapi/learn/direct-clients-request-for-openapi-application-credentials-for-the-live-environ",
-    instructions: "Use your own funded, direct Saxo account. After testing in SIM, request a read-only LIVE app with Authorization Code (PKCE).",
     redirect: oauth::REDIRECT,
     session: |grant| LIVE.session(grant),
     fetch: |token| LIVE.fetch(token),

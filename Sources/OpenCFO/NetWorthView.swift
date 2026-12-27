@@ -176,11 +176,8 @@ struct NetWorthView: View {
                     reportRows(endowus).padding(.top, 10)
                 } label: {
                     HStack(spacing: 10) {
-                        BrokerLogo(provider: "endowus", size: 32)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Endowus").fontWeight(.medium)
-                            Text(monthLabel(endowus.month)).font(.callout).foregroundStyle(Color.muted)
-                        }
+                        BrokerLogo(provider: "endowus", name: "Endowus")
+                        Text(monthLabel(endowus.month)).font(.callout).foregroundStyle(Color.muted)
                         Spacer()
                         reportValue(endowus, base: p.base)
                     }
@@ -197,12 +194,9 @@ struct NetWorthView: View {
                     brokerDetails(broker)
                 } label: {
                     HStack(spacing: 10) {
-                        BrokerLogo(provider: broker.provider, size: 32)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(p.providers.first { $0.id == broker.provider }?.name ?? broker.provider)
-                                .fontWeight(.medium)
-                            Text("All accounts · \(broker.updated)").font(.callout).foregroundStyle(Color.muted)
-                        }
+                        BrokerLogo(provider: broker.provider,
+                                   name: p.providers.first { $0.id == broker.provider }?.name ?? broker.provider)
+                        Text("All accounts · \(broker.updated)").font(.callout).foregroundStyle(Color.muted)
                         Spacer()
                         VStack(alignment: .trailing, spacing: 4) {
                             Text(money(Decimal(broker.total) / 100, broker.currency)).font(.body.weight(.medium))
@@ -228,8 +222,7 @@ struct NetWorthView: View {
     @ViewBuilder private func setupRow(provider: String, name: String, action: String) -> some View {
         Divider()
         HStack(spacing: 10) {
-            BrokerLogo(provider: provider, size: 32)
-            Text(name).fontWeight(.medium)
+            BrokerLogo(provider: provider, name: name)
             Spacer()
             Button(action, systemImage: "arrow.up.right") {
                 library.settingsTab = .brokerages

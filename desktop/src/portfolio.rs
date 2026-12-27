@@ -260,8 +260,7 @@ fn brokerages(ui: &mut Ui, data: &Snapshot, next: &mut Option<Screen>) {
             style::card().show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
-                    reports::logo(ui, &account.provider);
-                    ui.strong(name);
+                    reports::logo(ui, &account.provider, name);
                     ui.weak("All accounts");
                     ui.strong(money(account.total.into(), &account.currency));
                     if !account.included {
@@ -294,14 +293,12 @@ fn breakdown(ui: &mut Ui, report: &Report, data: &Snapshot, next: &mut Option<Sc
     style::card().show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
-            let title = match report.kind {
-                ReportKind::Endowus => {
-                    reports::logo(ui, "endowus");
-                    "Endowus"
+            match report.kind {
+                ReportKind::Endowus => reports::logo(ui, "endowus", "Endowus"),
+                ReportKind::Cpf => {
+                    ui.heading("CPF");
                 }
-                ReportKind::Cpf => "CPF",
-            };
-            ui.heading(title);
+            }
             ui.weak(month_label(&report.month));
             ui.strong(money(report.total.into(), "SGD"));
             match report.value {
@@ -723,7 +720,7 @@ fn endowus_and_cpf_breakdowns_distinguish_sgd_balances_from_converted_values() {
     };
     store.save_report(&endowus, pdf).unwrap();
     render(&[
-        "Endowus",
+        "September 2023",
         "Partial total",
         "Not included",
         "Set rate",

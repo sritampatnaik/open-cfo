@@ -12,16 +12,15 @@ use open_cfo_core::{
 const ENDOWUS_HELP: &str = "https://help.endowus.com/hc/en-sg/articles/50801165492761-Where-can-I-see-my-monthly-statements-SG";
 const CPF_HELP: &str = "https://www.cpf.gov.sg/member/ds/statements";
 
-pub fn logo(ui: &mut Ui, id: &str) {
+pub fn logo(ui: &mut Ui, id: &str, name: &str) {
     let key = egui::Id::unique(("broker-logo", id));
     let texture = ui.data(|data| data.get_temp::<egui::TextureHandle>(key));
     let texture = if let Some(texture) = texture {
         texture
     } else {
-        let Some(bytes) = reports::logo(id) else {
-            return;
-        };
-        let Ok(image) = image::load_from_memory(bytes) else {
+        let Some(image) = reports::logo(id).and_then(|bytes| image::load_from_memory(bytes).ok())
+        else {
+            ui.heading(name);
             return;
         };
         let rgba = image.to_rgba8();
@@ -33,7 +32,9 @@ pub fn logo(ui: &mut Ui, id: &str) {
         ui.data_mut(|data| data.insert_temp(key, texture.clone()));
         texture
     };
-    ui.add(egui::Image::new((texture.id(), egui::Vec2::splat(30.0))).corner_radius(7));
+    let size = texture.resolution_vec2();
+    let scale = (94.0 / size.x).min(34.0 / size.y);
+    ui.add(egui::Image::new((texture.id(), size * scale)).alt_text(name));
 }
 
 pub fn endowus_card(
@@ -45,8 +46,7 @@ pub fn endowus_card(
     let mut editor = None;
     ui.spacing_mut().item_spacing.y = 5.0;
     ui.horizontal(|ui| {
-        logo(ui, "endowus");
-        ui.heading("Endowus");
+        logo(ui, "endowus", "Endowus");
         ui.weak("Monthly statements");
         style::right(ui, |ui| {
             if ui.add(style::primary("Upload PDF")).clicked() {
@@ -254,8 +254,8 @@ impl Editor {
             let title = if cpf {
                 if existing { "Edit CPF" } else { "Add CPF" }
             } else {
-                logo(ui, "endowus");
-                "Review Endowus"
+                logo(ui, "endowus", "Endowus");
+                "Review statement"
             };
             ui.label(RichText::new(title).size(26.0));
             style::right(ui, |ui| close = ui.button("Cancel").clicked());

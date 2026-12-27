@@ -10,12 +10,9 @@ struct EndowusCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                BrokerLogo(provider: "endowus")
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Endowus").font(.system(size: 16, weight: .medium))
-                    Text(reports.status).font(.callout).foregroundStyle(Color.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                BrokerLogo(provider: "endowus", name: "Endowus")
+                Text(reports.status).font(.callout).foregroundStyle(Color.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 EndowusUpload(library: library)
             }
@@ -71,8 +68,8 @@ private struct EndowusHistory: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                BrokerLogo(provider: "endowus")
-                Text("Endowus history").font(.title2)
+                BrokerLogo(provider: "endowus", name: "Endowus")
+                Text("Statement history").font(.title2)
                 Spacer()
                 EndowusUpload(library: library)
             }

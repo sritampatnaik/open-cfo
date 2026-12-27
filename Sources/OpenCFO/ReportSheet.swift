@@ -174,8 +174,8 @@ private struct ReportReview: View {
                     }.buttonStyle(CapsuleAction())
                 }
             } else {
-                BrokerLogo(provider: "endowus", size: 32)
-                Text("Review Endowus").font(.title2)
+                BrokerLogo(provider: "endowus", name: "Endowus")
+                Text("Review statement").font(.title2)
                 Spacer()
                 Button("Add row", systemImage: "plus") {
                     report.rows.insert(Balance(), at: 0)

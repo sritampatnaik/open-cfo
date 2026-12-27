@@ -134,7 +134,9 @@ currency differs from yours.
 Use **Refresh** in Brokerages for a new snapshot. Open CFO only requests portfolio
 data on connect or refresh. A failed request keeps the last snapshot. If Saxo
 expires the session, **Reconnect** and leave the key blank to reuse it. Market
-data may be delayed. No portfolio data goes to OpenAI or Finnhub.
+data may be delayed. Connecting and refreshing never send the snapshot to
+OpenAI or Finnhub. See [Ask CFO](#ask-cfo) for optional chat analysis of
+net worth totals.
 
 The OS credential store holds the App Key and refresh credentials; SQLite stores
 the latest snapshot, not the tokens. **Disconnect** removes both local copies.
@@ -206,15 +208,45 @@ category filters. Net worth is the current snapshot, not a historical total.
   **AI Settings** for future imports. It does not edit saved transactions.
   Chat cannot delete data, change amounts, place trades or move money.
 
-Chat starts in **Built-in** mode, even if you enabled AI for imports.
-This recognizes common questions and commands without an LLM. For more
-flexible phrasing, select a **Chat** model under **Settings → AI Settings**
-and save. With a model enabled, only your new message is sent for interpretation
-alongside fixed instructions and the category list. Do not type sensitive
-information into an OpenAI prompt. The app does not attach your ledger, PDFs,
-balances or previous messages. Rust runs the query and computes the answer
-locally. The transcript stays in memory; **Clear** discards it. Changing the
-selected month or currency starts a fresh conversation.
+- “Check for duplicate charges” groups matching dates, descriptions and
+  amounts. “Show unusual expenses” flags charges at least three times the
+  median of five or more matching expenses. These are hints, not proof of
+  errors. Neither check edits the ledger.
+- “Show my holdings” lists included investments and CPF balances.
+- “Search statements for annual fee” ranks excerpts from bank and card PDFs
+  covering the month and currency, alongside matching saved transactions.
+  Check the source labels: an original PDF can include other dates and may
+  differ from corrected entries. Search uses the PDF text layer, not OCR;
+  saved transactions remain searchable for scans.
+
+**Settings → AI Settings → Ask CFO** lets you choose chat separately from
+imports. Save your choice. The transcript stays in memory; **Clear** discards
+it. Changing month or currency starts a fresh conversation.
+
+| Chat choice | What it uses |
+| --- | --- |
+| Built-in (default) | Common questions and commands, entirely offline. No model required. |
+| Ollama | A local tool-capable model such as `qwen3:4b`. It can read matching tool results, including transaction details, holdings and relevant PDF excerpts, to explain them on this device. |
+| OpenAI | Your new question and fixed tool definitions. By default, OpenAI selects the tools in one request and the app displays their local results without sending them back. |
+| OpenAI with **Share calculated financial summaries** enabled | Allows follow-up model requests with months, currencies, counts, totals, category breakdowns and net worth balances. These summaries don't contain merchant names, transaction rows, individual positions, PDF excerpts or chat history. Even an aggregate can reveal a single charge. |
+
+Don't include private details in an OpenAI question. OpenAI chat uses the
+Responses API with `store: false`; normal API charges and retention policies
+apply. The OpenAI key also enables any saved OpenAI import tasks. To keep
+imports offline, choose local models or built-in tasks before enabling the key.
+
+With a tool-capable model, try “Compare spending, check for duplicates and
+flag unusual charges.” The model can combine up to six native Rust tool calls.
+Ollama and opted-in OpenAI analysis can use up to four model requests per
+question. Check generated explanations against the local results shown below
+them. Ask separately for an edit: only the initial request can propose one,
+and no model can approve it.
+
+Statement retrieval uses sparse TF-IDF word vectors on this device, not a
+cloud embedding service or MCP server. It favors exact phrases and returns
+up to five matches, with a partial-results notice at the 12-statement or
+8,000-passage limit. The temporary index is discarded after the search.
+Use transaction queries, not text search, for exact totals.
 
 ### AI settings and category rules
 

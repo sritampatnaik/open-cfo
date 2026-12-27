@@ -46,7 +46,7 @@ struct AISettingsPane: View {
                         importCard(showKey: showKey)
                         chatCard(showKey: showKey)
                         CategoryContext(rules: $draft.rules)
-                        if draft.provider == .openai || draft.selectedChatProvider == .openai || library.openAIMode != .off {
+                        if draft.provider == .openai || configuredChat.provider == .openai || library.openAIMode != .off {
                             OpenAISettings(library: library, busy: $busy, keyFocused: $keyFocused).id("key")
                         }
                     }
@@ -152,16 +152,45 @@ struct AISettingsPane: View {
         let local = draft.selectedChatProvider == .ollama
         let choices = local ? models.ollama : models.openai
         let tasks = local ? $draft.ollama : $draft.openai
+        let provider = Binding<AIProvider?>(get: { configuredChat.provider }, set: { selection in
+            guard selection != configuredChat.provider else { return }
+            draft.shareSummaries = false
+            guard let selection else {
+                tasks.chat.wrappedValue = "local"
+                return
+            }
+            draft.selectedChatProvider = selection
+            let model = selection == .ollama ? $draft.ollama.chat : $draft.openai.chat
+            let options = selection == .ollama ? models.ollama.chat : models.openai.chat
+            if model.wrappedValue == "local", let first = options.first(where: { $0 != "local" }) {
+                model.wrappedValue = first
+            }
+        })
         return VStack(alignment: .leading, spacing: 10) {
-            providerHeader("Ask CFO", provider: $draft.selectedChatProvider, showKey: showKey)
-            Divider()
-            TaskModelPicker(title: "Chat model", icon: "sparkles", choices: choices.chat,
-                            custom: local, model: tasks.chat, builtIn: "Built-in chat")
+            HStack {
+                Text("Ask CFO").font(.headline)
+                if configuredChat.provider == .openai {
+                    Button(library.openAIMode == .off ? "Add API key" : "Manage key", systemImage: "key", action: showKey)
+                        .buttonStyle(.link).font(.callout)
+                }
+                Spacer()
+                Picker("Chat provider", selection: provider) {
+                    Text("Built-in").tag(nil as AIProvider?)
+                    Text("OpenAI").tag(AIProvider?.some(.openai))
+                    Text("Ollama").tag(AIProvider?.some(.ollama))
+                }
+                .labelsHidden().pickerStyle(.segmented).frame(width: 250)
+            }
+            if configuredChat.provider != nil {
+                Divider()
+                TaskModelPicker(title: "Chat model", icon: "sparkles", choices: choices.chat.filter { $0 != "local" },
+                                custom: local, model: tasks.chat)
+            }
             if configuredChat.provider == .openai {
                 Toggle("Share calculated financial summaries with OpenAI", isOn: $draft.shareSummaries)
                 Text(openAIChatDisclosure).font(.callout).foregroundStyle(Color.muted)
             } else if configuredChat.provider == nil {
-                Text("Built-in chat is offline. The selected provider is only used if you choose a chat model.")
+                Text("Built-in chat runs offline. Choose OpenAI or Ollama to combine tools in one question.")
                     .font(.callout).foregroundStyle(Color.muted)
             } else {
                 Text("Choose an installed Ollama model that supports tool calling. \(configuredChat.disclosure)")
@@ -191,7 +220,6 @@ private struct TaskModelPicker: View {
     let choices: [String]
     let custom: Bool
     @Binding var model: String
-    var builtIn = "Built-in parser"
     @State private var editing = false
     @State private var name = ""
 
@@ -203,7 +231,7 @@ private struct TaskModelPicker: View {
             HStack(spacing: 6) {
                 Picker(title, selection: $model) {
                     ForEach(choices, id: \.self) { id in
-                        Text(id == "local" ? builtIn : id).tag(id)
+                        Text(id == "local" ? "Built-in parser" : id).tag(id)
                     }
                     if !choices.contains(model) { Text(model).tag(model) }
                 }

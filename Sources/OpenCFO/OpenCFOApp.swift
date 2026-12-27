@@ -11,13 +11,15 @@ struct OpenCFOApp: App {
         Window("Open CFO", id: "workspace") {
             WorkspaceView(library: library)
                 .frame(minWidth: 840, minHeight: 500)
+                .disabled(library.brokerBusy)
+                .preventClose(library.brokerBusy)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1220, height: 740)
         .windowResizability(.contentMinSize)
 
         Settings {
-            OpenAISettings(library: library)
+            AppSettings(library: library)
         }
     }
 }

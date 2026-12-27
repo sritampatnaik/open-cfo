@@ -1,7 +1,7 @@
 use crate::style::{self, money};
 use eframe::egui::{self, Label, RichText, ScrollArea, TextEdit, Ui, containers::Sides};
-use open_cfo_core::Store;
 use open_cfo_core::worth::{Change, Kind, Position, Quote, Snapshot, fetch_quote};
+use open_cfo_core::{Store, broker::Account};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
@@ -35,6 +35,12 @@ struct Pending {
 }
 
 impl Portfolio {
+    pub fn invalidate(&mut self) {
+        // Settings can change brokerage balances. Keep manual drafts and in-flight quotes.
+        self.snapshot = None;
+        self.error = None;
+    }
+
     pub fn leave(&mut self) {
         // Never retain an unsaved API key when switching tabs.
         if matches!(self.screen, Screen::Finnhub(_)) {
@@ -138,6 +144,7 @@ impl Portfolio {
                     }
                     // A pending quote must not overwrite an edit or resurrect a removed stock.
                     ui.add_enabled_ui(self.pending.is_none(), |ui| {
+                        brokerages(ui, data, &mut next);
                         holdings(ui, data, &mut next, &mut refresh);
                     });
                 } else {
@@ -161,7 +168,8 @@ impl Portfolio {
 fn summary(ui: &mut Ui, data: &Snapshot) {
     style::card().show(ui, |ui| {
         ui.set_min_width(ui.available_width());
-        let partial = data.values.iter().any(Option::is_none);
+        let partial = data.values.iter().any(Option::is_none)
+            || data.brokers.iter().any(|b| b.included && b.value.is_none());
         style::caption(
             ui,
             if partial {
@@ -171,10 +179,11 @@ fn summary(ui: &mut Ui, data: &Snapshot) {
             },
         );
         ui.label(RichText::new(money(data.total.into(), &data.base)).size(28.0));
-        ui.columns(3, |columns| {
+        ui.columns(4, |columns| {
             for (column, (name, cents)) in columns.iter_mut().zip([
                 ("Stocks", data.stocks),
                 ("Savings", data.savings),
+                ("Brokerages", data.broker_total),
                 ("Less debts", data.debts),
             ]) {
                 column.weak(name);
@@ -193,10 +202,94 @@ fn summary(ui: &mut Ui, data: &Snapshot) {
     });
 }
 
+fn brokerages(ui: &mut Ui, data: &Snapshot, next: &mut Option<Screen>) {
+    if data.brokers.is_empty() {
+        ui.weak("Connect a brokerage in Settings → Brokerages.");
+        return;
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.heading("Brokerages");
+        ui.weak("Refresh or manage in Settings → Brokerages.");
+    });
+    for account in &data.brokers {
+        let name = data
+            .providers
+            .iter()
+            .find(|p| p.id == account.provider)
+            .map_or(account.provider.as_str(), |p| p.name);
+        ui.push_id(&account.provider, |ui| {
+            style::card().show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(name);
+                    ui.weak("All accounts");
+                    ui.strong(money(account.total.into(), &account.currency));
+                    if !account.included {
+                        ui.weak("Excluded from Net Worth");
+                    } else if let Some(value) = account.value {
+                        if account.currency != data.base {
+                            ui.label(format!("= {}", money(value.into(), &data.base)));
+                        }
+                    } else {
+                        ui.colored_label(style::WARNING, "Not included");
+                    }
+                });
+                style::caption(ui, &format!("Last refreshed {}", account.updated));
+                exchange_rate(ui, data, &account.currency, next);
+                // The broker's aggregate already includes these balances and positions.
+                egui::CollapsingHeader::new(format!(
+                    "Cash ({}) and positions ({})",
+                    account.cash.len(),
+                    account.positions.len()
+                ))
+                .id_salt("details")
+                .default_open(account.cash.len() + account.positions.len() <= 5)
+                .show(ui, |ui| details(ui, account));
+            });
+        });
+    }
+}
+
+fn details(ui: &mut Ui, account: &Account) {
+    if !account.cash.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.weak("Cash");
+            for cash in &account.cash {
+                ui.label(money(cash.amount.into(), &cash.currency));
+            }
+        });
+    }
+    if !account.positions.is_empty() {
+        ui.columns(3, |cols| {
+            for (col, label) in cols.iter_mut().zip(["Position", "Quantity", "P&L"]) {
+                style::caption(col, label);
+            }
+        });
+        for position in &account.positions {
+            ui.columns(3, |cols| {
+                cols[0]
+                    .add(Label::new(&position.name).truncate())
+                    .on_hover_text(&position.name);
+                cols[1]
+                    .add(Label::new(&position.quantity).truncate())
+                    .on_hover_text(&position.quantity);
+                let profit = position
+                    .profit
+                    .map(|cents| money(cents.into(), &position.currency))
+                    .unwrap_or_else(|| "—".into());
+                cols[2]
+                    .add(Label::new(&profit).truncate())
+                    .on_hover_text(profit);
+            });
+        }
+    }
+}
+
 fn holdings(ui: &mut Ui, data: &Snapshot, next: &mut Option<Screen>, refresh: &mut Option<String>) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.heading("Holdings");
+        ui.heading("Manual holdings");
         style::count(ui, data.items.len());
         style::right(ui, |ui| {
             for (kind, title) in [
@@ -221,7 +314,7 @@ fn holdings(ui: &mut Ui, data: &Snapshot, next: &mut Option<Screen>, refresh: &m
             }
         });
     });
-    if data.items.is_empty() {
+    if data.items.is_empty() && data.brokers.is_empty() {
         ui.add_space(24.0);
         ui.vertical_centered(|ui| {
             ui.heading("Add a stock or savings balance");
@@ -290,31 +383,36 @@ fn holdings(ui: &mut Ui, data: &Snapshot, next: &mut Option<Screen>, refresh: &m
             if !item.updated.is_empty() {
                 style::caption(ui, &item.updated);
             }
-            if item.currency != data.base {
-                let rate = data.rates.get(&item.currency);
-                ui.horizontal(|ui| {
-                    if let Some(rate) = rate {
-                        ui.weak(format!("1 {} = {rate} {}", item.currency, data.base));
-                    } else {
-                        ui.colored_label(style::WARNING, "Missing exchange rate");
-                    }
-                    if ui
-                        .button(if rate.is_some() {
-                            "Edit rate"
-                        } else {
-                            "Set rate"
-                        })
-                        .clicked()
-                    {
-                        *next = Some(Screen::Rate {
-                            currency: item.currency.clone(),
-                            rate: rate.cloned().unwrap_or_default(),
-                        });
-                    }
-                });
-            }
+            exchange_rate(ui, data, &item.currency, next);
         });
     }
+}
+
+fn exchange_rate(ui: &mut Ui, data: &Snapshot, currency: &str, next: &mut Option<Screen>) {
+    if currency == data.base {
+        return;
+    }
+    let rate = data.rates.get(currency);
+    ui.horizontal(|ui| {
+        if let Some(rate) = rate {
+            ui.weak(format!("1 {currency} = {rate} {}", data.base));
+        } else {
+            ui.colored_label(style::WARNING, "Missing exchange rate");
+        }
+        if ui
+            .button(if rate.is_some() {
+                "Edit rate"
+            } else {
+                "Set rate"
+            })
+            .clicked()
+        {
+            *next = Some(Screen::Rate {
+                currency: currency.into(),
+                rate: rate.cloned().unwrap_or_default(),
+            });
+        }
+    });
 }
 
 impl Screen {
@@ -392,7 +490,7 @@ impl Screen {
             Self::Base(base) => {
                 ui.heading("Reporting currency");
                 field(ui, "Currency code", base);
-                ui.colored_label(style::WARNING, "Changing currency clears all exchange rates. Enter new rates on your holdings.");
+                ui.colored_label(style::WARNING, "Changing currency clears all exchange rates. Enter new rates on your holdings and brokerage balances.");
                 ui.add_enabled(
                     !base.trim().eq_ignore_ascii_case(&data.base),
                     style::primary("Change currency"),
@@ -403,7 +501,9 @@ impl Screen {
             Self::Rate { currency, rate } => {
                 ui.heading("Manual exchange rate");
                 field(ui, &format!("1 {currency} in {}", data.base), rate);
-                ui.weak(format!("This rate applies to all {currency} holdings."));
+                ui.weak(format!(
+                    "This rate applies to all {currency} holdings and brokerage balances."
+                ));
                 ui.add(style::primary("Save rate"))
                     .clicked()
                     .then(|| Change::Rate {
@@ -440,4 +540,49 @@ impl Screen {
 fn field(ui: &mut Ui, label: &str, value: &mut String) {
     style::caption(ui, label);
     ui.add(TextEdit::singleline(value).desired_width(ui.available_width().min(300.0)));
+}
+
+#[test]
+fn brokerage_totals_distinguish_exclusion_from_missing_rates_at_minimum_size() {
+    let store = Store::open(":memory:").unwrap();
+    let ctx = egui::Context::default();
+    style::configure(&ctx);
+    let render = |portfolio: &mut Portfolio, expected: &[&str]| {
+        crate::assert_minimum_ui(&ctx, expected, |ui| {
+            style::sidebar(ui, |_| {});
+            egui::CentralPanel::no_frame()
+                .frame(style::page())
+                .show(ui, |ui| {
+                    portfolio.show(ui, &store);
+                });
+        });
+    };
+    let mut portfolio = Portfolio {
+        snapshot: Some(crate::brokerages::sample_snapshot(&store)),
+        ..Default::default()
+    };
+    render(
+        &mut portfolio,
+        &[
+            "Total net worth",
+            "Excluded from Net Worth",
+            "EUR 1,234.56",
+            "GBP 15.00",
+            "0.125",
+            "-JPY 45.00",
+        ],
+    );
+    portfolio.snapshot.as_mut().unwrap().brokers[0].included = true;
+    render(&mut portfolio, &["Partial total", "Set rate"]);
+    let data = portfolio.snapshot.as_mut().unwrap();
+    data.rates.insert("EUR".into(), "1.25".into());
+    data.brokers[0].value = Some(154320);
+    data.broker_total = 154320;
+    data.total = 154320;
+    render(
+        &mut portfolio,
+        &["Total net worth", "= USD 1,543.20", "Edit rate"],
+    );
+    portfolio.invalidate();
+    render(&mut portfolio, &["Add a stock or savings balance"]);
 }

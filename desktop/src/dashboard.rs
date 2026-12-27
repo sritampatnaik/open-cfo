@@ -49,6 +49,10 @@ pub struct Dashboard {
 }
 
 impl Dashboard {
+    pub fn settings_closed(&mut self) {
+        self.portfolio.invalidate();
+    }
+
     fn navigate(&mut self, page: Page, category: Option<Category>) {
         self.page = page;
         self.category = category;

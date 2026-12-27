@@ -2,6 +2,67 @@ import XCTest
 @testable import OpenCFOStorage
 
 final class PortfolioTests: XCTestCase {
+    func testBrokerBridgeDiscoversSetupWithoutSigningIn() async throws {
+        let store = try StatementStore()
+        let portfolio = try await store.portfolio()
+        let saxo = try XCTUnwrap(portfolio.providers.first { $0.id == "saxo" })
+        XCTAssertEqual(saxo.redirect, "http://127.0.0.1/opencfo/callback")
+        var setup = try XCTUnwrap(URLComponents(string: saxo.setupUrl))
+        setup.fragment = nil
+        XCTAssertEqual(setup.string, "https://www.developer.saxo/openapi/appmanagement")
+        XCTAssertTrue(portfolio.brokers.isEmpty)
+        XCTAssertEqual(portfolio.brokerTotal, 0)
+        XCTAssertFalse(try StatementStore.cancelBroker())
+        do {
+            _ = try await store.broker(saxo.id, .refresh)
+            XCTFail("Refresh must require an existing connection")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Connect this brokerage"))
+        }
+    }
+
+    func testBrokerRequestsOnlySendFieldsForTheirAction() throws {
+        let cases: [(BrokerChange, String)] = [
+            (.connect(appKey: "test"), #"{"action":"connect","appKey":"test","provider":"saxo"}"#),
+            (.refresh, #"{"action":"refresh","provider":"saxo"}"#),
+            (.include(false), #"{"action":"include","included":false,"provider":"saxo"}"#),
+            (.disconnect, #"{"action":"disconnect","provider":"saxo"}"#)
+        ]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        for (change, expected) in cases {
+            let request = BrokerRequest(provider: "saxo", change: change)
+            XCTAssertEqual(String(decoding: try encoder.encode(request), as: UTF8.self), expected)
+        }
+    }
+
+    func testBrokerBalancesUseAggregateCurrencyAndDistinguishMissingRatesFromExclusions() throws {
+        let json = """
+        {
+          "base":"SGD","rates":{"USD":"1.35"},"items":[],"connected":false,"values":[],
+          "stocks":0,"savings":0,"debts":0,"total":13500,"brokerTotal":13500,"providers":[],
+          "brokers":[
+            {"provider":"saxo","currency":"USD","total":10000,"updated":"today","included":true,"value":13500,
+             "cash":[{"currency":"GBP","amount":-320}],
+             "positions":[{"name":"ABC","quantity":"2.75","currency":"CAD","profit":-425},
+                          {"name":"DEF","quantity":"12","currency":"USD","profit":null}]},
+            {"provider":"missing","currency":"EUR","total":900,"updated":"today","included":true,
+             "value":null,"cash":[],"positions":[]},
+            {"provider":"excluded","currency":"USD","total":400,"updated":"today","included":false,
+             "value":null,"cash":[],"positions":[]}
+          ]
+        }
+        """
+        let portfolio = try JSONDecoder().decode(Portfolio.self, from: Data(json.utf8))
+        let snapshot = try XCTUnwrap(portfolio.brokers.first)
+        XCTAssertEqual(snapshot.value, portfolio.brokerTotal)
+        XCTAssertEqual(snapshot.cash.first?.amount, -320)
+        XCTAssertEqual(snapshot.positions.map(\.quantity), ["2.75", "12"])
+        XCTAssertEqual(snapshot.positions.map(\.profit), [-425, nil])
+        XCTAssertEqual(portfolio.foreignCurrencies, ["EUR", "USD"])
+        XCTAssertEqual(portfolio.missingValueCount, 1)
+    }
+
     func testBridgeTracksCurrentBalancesIndependentlyOfStatements() async throws {
         let store = try StatementStore()
         let initial = try await store.portfolio()

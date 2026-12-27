@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod brokerages;
 mod dashboard;
 mod overview;
 mod portfolio;
@@ -94,6 +95,7 @@ impl Workspace {
         if let Some(settings) = &mut self.settings {
             if settings.show(ui, &self.store) {
                 self.settings = None;
+                self.dashboard.settings_closed();
             }
             return;
         }
@@ -182,5 +184,25 @@ impl Workspace {
             Action::None => {}
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+fn assert_minimum_ui(ctx: &egui::Context, labels: &[&str], mut show: impl FnMut(&mut Ui)) {
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(920.0, 540.0));
+    let input = egui::RawInput {
+        screen_rect: Some(screen),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        show(ui);
+        assert!(screen.expand(1.0).contains_rect(ui.min_rect()));
+    });
+    output.textures_delta.clear();
+    for label in labels {
+        let visible = output.shapes.iter().any(
+            |shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == *label),
+        );
+        assert!(visible, "Missing {label}");
     }
 }

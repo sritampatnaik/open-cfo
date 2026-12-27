@@ -277,7 +277,13 @@ pub struct StatementFlow {
     pub inflow: i128,
     pub outflow: i128,
     pub directions: Vec<Direction>,
+    pub transfers: usize,
+    pub invalid_rows: Vec<usize>,
+    pub details_error: Option<&'static str>,
+    pub rows_error: Option<&'static str>,
 }
+
+const INVALID_ROWS: &str = "Check transaction dates, descriptions and amounts.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Statement {
@@ -294,15 +300,25 @@ pub struct Statement {
 impl Statement {
     pub fn cash_flow(&self) -> StatementFlow {
         let (mut inflow, mut outflow) = (0, 0);
-        let directions = self
-            .entries
-            .iter()
-            .map(|e| e.add_cash_flow(&mut inflow, &mut outflow))
-            .collect();
+        let mut transfers = 0;
+        let mut directions = Vec::with_capacity(self.entries.len());
+        let mut invalid_rows = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            let direction = entry.add_cash_flow(&mut inflow, &mut outflow);
+            transfers += usize::from(direction == Direction::Transfer);
+            directions.push(direction);
+            if !entry.valid() {
+                invalid_rows.push(index);
+            }
+        }
         StatementFlow {
             inflow,
             outflow,
             directions,
+            transfers,
+            details_error: self.details_error(),
+            rows_error: (!invalid_rows.is_empty()).then_some(INVALID_ROWS),
+            invalid_rows,
         }
     }
 
@@ -311,6 +327,15 @@ impl Statement {
     }
 
     pub fn validation_error(&self) -> Option<&'static str> {
+        self.details_error().or_else(|| {
+            self.entries
+                .iter()
+                .any(|entry| !entry.valid())
+                .then_some(INVALID_ROWS)
+        })
+    }
+
+    fn details_error(&self) -> Option<&'static str> {
         if self.bank.trim().is_empty() {
             return Some("Enter the bank name.");
         }
@@ -323,10 +348,7 @@ impl Statement {
         if !valid_date(&self.start) || !valid_date(&self.end) || self.start > self.end {
             return Some("Choose a valid statement month.");
         }
-        self.entries
-            .iter()
-            .any(|entry| !entry.valid())
-            .then_some("Check transaction dates, descriptions and amounts.")
+        None
     }
 
     pub fn resembles(&self, other: &Self) -> bool {

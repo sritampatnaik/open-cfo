@@ -65,6 +65,27 @@ final class StatementTests: XCTestCase {
         XCTAssertNotNil(draft.validationError)
     }
 
+    func testReviewSnapshotFollowsNestedEditsAndKeepsValidationInSync() throws {
+        var review = StatementReview(try parse(example).statement)
+        XCTAssertNil(review.validationError)
+        XCTAssertEqual(review.flow?.transfers, 1)
+        review.statement.entries[0].detail = ""
+        review.statement.entries[2].cents = 0
+        XCTAssertEqual(review.flow?.invalidRows, [0, 2])
+        XCTAssertEqual(review.validationError, review.statement.validationError)
+        review.statement.bank = ""
+        XCTAssertEqual(review.flow?.detailsError, review.statement.validationError)
+        review.statement.bank = "DBS"
+        review.statement.entries.removeFirst()
+        XCTAssertEqual(review.flow?.invalidRows, [1])
+        review.statement.entries[1].cents = -1200
+        review.statement.entries[2].category = .bills
+        XCTAssertEqual(review.flow?.transfers, 0)
+        XCTAssertEqual(review.flow?.outflow, 112)
+        XCTAssertNil(review.validationError)
+        XCTAssertEqual(review.validationError, review.statement.validationError)
+    }
+
     func testOpenAIDefaultsToOfflineAndRejectsInvalidKeys() async throws {
         let store = try StatementStore()
         let mode = try await store.openAIMode()

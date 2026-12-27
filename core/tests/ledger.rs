@@ -113,7 +113,10 @@ fn statement_review_tracks_corrections_across_dates_without_counting_transfers()
     let flow = statement.cash_flow();
     assert_eq!(flow.directions, [Unassigned, Transfer, Inflow, Outflow]);
     assert_eq!((flow.inflow, flow.outflow), (1231, 10000));
-    assert!(statement.validation_error().is_some());
+    assert_eq!(flow.transfers, 1);
+    assert_eq!(flow.invalid_rows, [0]);
+    assert_eq!(flow.rows_error, statement.validation_error());
+    assert!(flow.details_error.is_none());
 
     statement.entries.remove(0);
     statement

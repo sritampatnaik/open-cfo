@@ -8,6 +8,7 @@ private extension BrokerProvider {
 struct BrokerageSettings: View {
     let library: Library
     @State private var error: String?
+    @State private var loaded = false
 
     var body: some View {
         ScrollView {
@@ -17,11 +18,15 @@ struct BrokerageSettings: View {
                     Spacer()
                     Label("Read-only", systemImage: "lock").font(.callout).foregroundStyle(Color.muted)
                 }
-                Text("See balances and holdings in Net Worth. Open CFO can’t place trades. Snapshots update when you connect or refresh, never in the background.")
+                if loaded && library.portfolio?.brokers.isEmpty == false {
+                    Text("Refresh here to update Net Worth. Open CFO can’t place trades.")
+                } else {
+                    Text("See balances and holdings in Net Worth. Open CFO can’t place trades. Snapshots update when you connect or refresh, never in the background.")
+                }
                 if let error {
                     Text(error).foregroundStyle(Color.outgoing)
                     Button("Retry") { Task { await load() } }.buttonStyle(CapsuleAction())
-                } else if let portfolio = library.portfolio {
+                } else if loaded, let portfolio = library.portfolio {
                     ForEach(portfolio.providers) { provider in
                         BrokerCard(library: library, provider: provider, portfolio: portfolio)
                     }
@@ -38,7 +43,11 @@ struct BrokerageSettings: View {
 
     private func load() async {
         error = nil
-        do { try await library.loadPortfolio() }
+        loaded = false
+        do {
+            try await library.loadPortfolio()
+            loaded = true
+        }
         catch { self.error = error.localizedDescription }
     }
 }
@@ -55,7 +64,7 @@ private struct BrokerCard: View {
     private var snapshot: BrokerSnapshot? { portfolio.brokers.first { $0.provider == provider.id } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: snapshot == nil ? 14 : 9) {
             HStack(spacing: 12) {
                 Image(systemName: "building.columns")
                     .font(.system(size: 18)).foregroundStyle(Color.action)
@@ -125,7 +134,7 @@ private struct BrokerCard: View {
             update(.include($0), "Updating Net Worth…")
         })).toggleStyle(.switch).controlSize(.small)
         if !portfolio.items.isEmpty {
-            Label("Check your manual balances first. Any holdings or cash listed in both places will count twice when included.",
+            Label("Check for duplicates in your manual holdings before including this balance.",
                   systemImage: "exclamationmark.triangle")
                 .font(.callout).foregroundStyle(Color.muted)
         }

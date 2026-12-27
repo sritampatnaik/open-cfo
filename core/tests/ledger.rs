@@ -108,6 +108,11 @@ fn duplicate_detection_ignores_order_not_multiplicity() {
     revised.entries.reverse();
     revised.entries[0].category = Category::Other;
     assert!(original.resembles(&revised));
+    revised.start = "2026-01-01".into();
+    assert!(original.resembles(&revised));
+    revised.end = "2026-02-28".into();
+    assert!(!original.resembles(&revised));
+    revised.end.clone_from(&original.end);
     revised.entries[0].cents -= 1;
     assert!(!original.resembles(&revised));
 }

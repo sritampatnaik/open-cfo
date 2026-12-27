@@ -271,7 +271,7 @@ impl Statement {
             return Some("Enter a currency code, e.g. SGD.");
         }
         if !valid_date(&self.start) || !valid_date(&self.end) || self.start > self.end {
-            return Some("Check the statement dates (YYYY-MM-DD).");
+            return Some("Choose a valid statement month.");
         }
         self.entries
             .iter()
@@ -295,8 +295,9 @@ impl Statement {
             && self.bank.to_lowercase() == other.bank.to_lowercase()
             && self.kind == other.kind
             && self.currency == other.currency
-            && self.start == other.start
-            && self.end == other.end
+            // Older imports can have precise billing periods, while month-only
+            // imports use calendar bounds. Compare their filing months instead.
+            && self.month() == other.month()
             && postings(self) == postings(other)
     }
 

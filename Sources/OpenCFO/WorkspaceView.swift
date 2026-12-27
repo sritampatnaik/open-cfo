@@ -8,6 +8,7 @@ struct WorkspaceView: View {
     @AppStorage("sidebarWidth") private var sidebarWidth = 216.0
     @AppStorage("detailsWidth") private var detailsWidth = 288.0
     @State private var showsSidebar = true
+    @State private var chatSidebar: Bool?
     @FocusState private var searching: Bool
     @State private var choosing = false
     @State private var batch: Batch?
@@ -30,17 +31,26 @@ struct WorkspaceView: View {
         GeometryReader { proxy in
             let inspector = library.showsInspector && library.page != .statements && library.page != .netWorth
             let left = min(sidebarWidth, inspector ? max(210, proxy.size.width - 665) : 320)
-            let right = min(detailsWidth, max(225, proxy.size.width - (showsSidebar ? left : 0) - 410))
+            // Preserve the two-card dashboard when possible. Reopening navigation
+            // in a narrow window floats chat below the toolbar instead.
+            let fitsSidebar = proxy.size.width - left >= 780 + 336
+            let sidebar = library.showsChat ? chatSidebar ?? (showsSidebar && fitsSidebar) : showsSidebar
+            let available = proxy.size.width - (sidebar ? left : 0)
+            let chatWidth = min(380, max(336, available - 780))
+            let right = min(detailsWidth, max(225, available - 410))
+            let docked = library.showsChat && available - chatWidth >= 570
+            let width = available - (inspector ? right : docked ? chatWidth : 0)
             HStack(spacing: 0) {
-                if showsSidebar {
-                    WorkspaceSidebar(library: library, categories: categories, focus: $searching, toggle: toggleSidebar)
+                if sidebar {
+                    WorkspaceSidebar(library: library, categories: categories, focus: $searching) { setSidebar(false) }
                         .frame(width: left)
                         .overlay(alignment: .trailing) {
                             PanelGrip(width: $sidebarWidth, limits: 210...320).offset(x: 5)
                         }.zIndex(1)
                 }
                 VStack(spacing: 0) {
-                    header(count: library.page == .statements ? library.sources.count : rows.count)
+                    header(count: library.page == .statements ? library.sources.count : rows.count,
+                           sidebar: sidebar, width: width)
                     Color.rule.frame(height: 1)
                     content(summary: summary, rows: rows)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -54,22 +64,33 @@ struct WorkspaceView: View {
                         }
                 }
             }
+            .padding(.trailing, docked ? chatWidth : 0)
+            .background {
+                Button("Toggle sidebar") { setSidebar(!sidebar) }.keyboardShortcut("s")
+                    .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+            }
+            .overlay(alignment: .trailing) {
+                if library.showsChat {
+                    ChatPanel(library: library, close: toggleChat)
+                        .frame(width: chatWidth)
+                        .shadow(color: .black.opacity(docked ? 0 : 0.12), radius: 16, x: -6)
+                        .padding(.top, docked ? 0 : 85)
+                        .transition(.move(edge: .trailing))
+                }
+            }
         }
         .background(Color.sidebar)
         .foregroundStyle(Color.ink)
         .tint(Color.action)
         .ignoresSafeArea()
         .background {
-            Group {
-                Button("Toggle sidebar", action: toggleSidebar).keyboardShortcut("s")
-                Button("Search transactions") {
-                    showsSidebar = true
-                    Task { @MainActor in
-                        await Task.yield()
-                        searching = true
-                    }
-                }.keyboardShortcut("k")
-            }.frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+            Button("Search transactions") {
+                setSidebar(true)
+                Task { @MainActor in
+                    await Task.yield()
+                    searching = true
+                }
+            }.keyboardShortcut("k").frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
         .task { await library.open() }
         .overlay {
@@ -102,14 +123,25 @@ struct WorkspaceView: View {
         } message: { Text(library.error ?? "") }
     }
 
-    private func toggleSidebar() {
-        withAnimation(.snappy(duration: 0.25)) { showsSidebar.toggle() }
+    private func setSidebar(_ visible: Bool) {
+        withAnimation(.snappy(duration: 0.25)) {
+            if library.showsChat { chatSidebar = visible } else { showsSidebar = visible }
+        }
     }
 
-    private func header(count: Int) -> some View {
-        HStack(spacing: 12) {
-            if !showsSidebar {
-                Button("Show sidebar", systemImage: "sidebar.left", action: toggleSidebar)
+    private func toggleChat() {
+        withAnimation(.snappy(duration: 0.22)) {
+            library.closeInspector()
+            chatSidebar = nil
+            library.showsChat.toggle()
+        }
+    }
+
+    private func header(count: Int, sidebar: Bool, width: CGFloat) -> some View {
+        let compact = width < (sidebar ? 570 : 660)
+        return HStack(spacing: compact ? 8 : 12) {
+            if !sidebar {
+                Button("Show sidebar", systemImage: "sidebar.left") { setSidebar(true) }
                     .labelStyle(.iconOnly).buttonStyle(.plain).padding(.leading, 64)
             }
             VStack(alignment: .leading, spacing: 3) {
@@ -138,8 +170,12 @@ struct WorkspaceView: View {
                 Text(library.currency).font(.callout.weight(.medium)).foregroundStyle(.secondary)
             }
             if library.page != .netWorth {
-                Button("Import PDFs", systemImage: "plus") { choosing = true }
-                    .buttonStyle(CapsuleAction(prominent: true)).keyboardShortcut("o").disabled(!library.ready)
+                let small = width < (sidebar ? 470 : 550)
+                Button { choosing = true } label: {
+                    if small { Image(systemName: "plus") } else { Label("Import PDFs", systemImage: "plus") }
+                }
+                .buttonStyle(CapsuleAction(iconOnly: small, prominent: true))
+                .keyboardShortcut("o").disabled(!library.ready).accessibilityLabel("Import PDFs").help("Import PDFs")
             }
             if library.page != .statements && library.page != .netWorth {
                 Button {
@@ -148,8 +184,18 @@ struct WorkspaceView: View {
                     .buttonStyle(CapsuleAction(iconOnly: true)).help("Toggle inspector (⌥⌘I)")
                     .keyboardShortcut("i", modifiers: [.command, .option])
             }
+            Button(action: toggleChat) {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles").foregroundStyle(library.showsChat ? Color.paper : .action)
+                    if !compact { Text("Ask CFO") }
+                }
+            }
+            .buttonStyle(CapsuleAction(iconOnly: compact, prominent: library.showsChat))
+            .keyboardShortcut("j").disabled(!library.ready)
+            .accessibilityLabel("Ask CFO").help("Toggle Ask CFO (⌘J)")
+            .accessibilityAddTraits(library.showsChat ? .isSelected : [])
         }
-        .padding(.horizontal, 28).frame(height: 84).background(WindowDragRegion())
+        .padding(.horizontal, compact ? 18 : 28).frame(height: 84).background(WindowDragRegion())
     }
 
     @ViewBuilder private func content(summary: MonthSummary, rows: [Entry]) -> some View {

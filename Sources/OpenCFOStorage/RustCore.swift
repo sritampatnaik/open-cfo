@@ -56,6 +56,13 @@ public enum OpenAIChange: Sendable {
     case save(String), pause, resume, remove
 }
 
+public struct ChatReply: Decodable, Sendable {
+    public let text: String
+    public let lines: [String]
+    public let context: String?
+    public let proposal: String?
+}
+
 public actor StatementStore {
     private let handle: OpaquePointer
 
@@ -73,6 +80,19 @@ public actor StatementStore {
 
     public func saveAiSettings(_ settings: AISettings) throws -> AISettings {
         try JSONDecoder().decode(AISettings.self, from: RustCore.raw("saveAiSettings", settings, store: handle))
+    }
+
+    public func chat(question: String, month: String, currency: String, context: String? = nil,
+                     using model: ChatModel) throws -> ChatReply {
+        let input: [String: String?] = [
+            "question": question, "month": month, "currency": currency, "context": context,
+            "provider": model.provider?.rawValue ?? "local", "model": model.model
+        ]
+        return try JSONDecoder().decode(ChatReply.self, from: RustCore.raw("chat", input, store: handle))
+    }
+
+    public func applyChat(_ proposal: String) throws -> String {
+        try JSONDecoder().decode(String.self, from: RustCore.raw("applyChat", proposal, store: handle))
     }
 
     public func openAIMode() throws -> OpenAIMode {

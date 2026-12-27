@@ -11,6 +11,10 @@ struct AISettingsPane: View {
     @State private var error: String?
 
     private var active: AIProvider? { library.aiSettings?.activeProvider(mode: library.openAIMode) }
+    private var enablesImports: Bool { active != .openai && draft.activeProvider(mode: library.openAIMode) == .openai }
+    private var enablesChat: Bool {
+        library.chatModel.provider != .openai && draft.chatModel(mode: library.openAIMode).provider == .openai
+    }
 
     private var status: String {
         switch active {
@@ -18,8 +22,8 @@ struct AISettingsPane: View {
         case .openai: return "OpenAI · active"
         case nil:
             if library.aiSettings?.provider == .openai {
-                if library.openAIMode == .paused { return "AI paused · built-in parser" }
-                if library.openAIMode == .off { return "AI off · no key" }
+                if library.openAIMode == .paused { return "Built-in · OpenAI paused" }
+                if library.openAIMode == .off { return "Built-in · no OpenAI key" }
             }
             return "Built-in parser only"
         }
@@ -47,8 +51,13 @@ struct AISettingsPane: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let error { Text(error).font(.callout).foregroundStyle(Color.outgoing) }
                 HStack {
-                    Label("Now: \(status)", systemImage: active == nil ? "internaldrive" : "sparkles")
-                        .font(.callout.weight(.medium)).foregroundStyle(active == nil ? Color.muted : .incoming)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label("Imports: \(status)", systemImage: active == nil ? "internaldrive" : "doc.text")
+                            .foregroundStyle(active == nil ? Color.muted : .incoming)
+                        Label("Chat: \(library.chatStatus)", systemImage: "sparkles")
+                            .foregroundStyle(library.chatModel.provider == nil ? Color.muted : .incoming)
+                    }
+                    .font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
                     if draft != library.aiSettings {
@@ -56,7 +65,7 @@ struct AISettingsPane: View {
                             .buttonStyle(CapsuleAction())
                     }
                     Button("Save") {
-                        if active != .openai && draft.activeProvider(mode: library.openAIMode) == .openai {
+                        if enablesImports || enablesChat {
                             confirmOpenAI = true
                         } else {
                             save()
@@ -75,7 +84,11 @@ struct AISettingsPane: View {
             Button("Cancel", role: .cancel) {}
             Button("Save & use OpenAI") { save() }
         } message: {
-            Text("Future imports may send date labels, masked statement text and matching rules to OpenAI. API charges apply.")
+            Text([
+                enablesImports ? "Future imports may send date labels, masked statement text and matching rules to OpenAI." : nil,
+                enablesChat ? "Chat sends only your new prompt to OpenAI, never your ledger or chat history." : nil,
+                "API charges apply."
+            ].compactMap { $0 }.joined(separator: " "))
         }
     }
 
@@ -104,7 +117,10 @@ struct AISettingsPane: View {
                             custom: local, model: tasks.extraction)
             TaskModelPicker(title: "Categorization", icon: "tag", choices: choices.category,
                             custom: local, model: tasks.category)
+            TaskModelPicker(title: "Chat", icon: "sparkles", choices: choices.chat,
+                            custom: local, model: tasks.chat, builtIn: "Built-in chat")
             Group {
+                Text("Chat is independent of imports. Built-in chat runs on this Mac. Other chat models receive only your new prompt, never the ledger or chat history.")
                 if local {
                     Text("Save to use installed Ollama models at 127.0.0.1:11434. No key, cloud requests or OpenAI fallback. Use the pencil to enter a model name.")
                 } else {
@@ -136,6 +152,7 @@ private struct TaskModelPicker: View {
     let choices: [String]
     let custom: Bool
     @Binding var model: String
+    var builtIn = "Built-in parser"
     @State private var editing = false
     @State private var name = ""
 
@@ -147,12 +164,12 @@ private struct TaskModelPicker: View {
             HStack(spacing: 6) {
                 Picker(title, selection: $model) {
                     ForEach(choices, id: \.self) { id in
-                        Text(id == "local" ? "Built-in parser" : id).tag(id)
+                        Text(id == "local" ? builtIn : id).tag(id)
                     }
                     if !choices.contains(model) { Text(model).tag(model) }
                 }
                 .labelsHidden().pickerStyle(.menu).lineLimit(1).truncationMode(.middle)
-                .help(model == "local" ? "Built-in parser" : model)
+                .help(model == "local" ? builtIn : model)
                 if custom {
                     Button("Custom model for \(title)", systemImage: "pencil") {
                         name = model == "local" ? "" : model

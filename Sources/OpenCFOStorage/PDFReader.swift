@@ -18,9 +18,11 @@ public enum PDFReadError: LocalizedError {
 /// Serialize extraction off the main thread, keeping one document and one
 /// rasterized page in memory at a time, even for a large batch.
 public actor PDFReader {
+    private let settings: AISettings?
     private let automaticStillEnabled: @Sendable () async -> Bool
 
-    public init(automaticStillEnabled: @escaping @Sendable () async -> Bool = { true }) {
+    public init(settings: AISettings? = nil, automaticStillEnabled: @escaping @Sendable () async -> Bool = { true }) {
+        self.settings = settings
         self.automaticStillEnabled = automaticStillEnabled
     }
 
@@ -47,18 +49,20 @@ public actor PDFReader {
         let enabled = automatic ? await automaticStillEnabled() : false
         try Task.checkCancellation()
         let hint = try StatementParser.detectMonth(text: header.text, filename: url.lastPathComponent,
-                                                   automatic: enabled)
+                                                   automatic: enabled, settings: settings)
         return (header.id, hint)
     }
 
     public func extract(_ url: URL, excluding ids: Set<String>, automatic: Bool = false,
-                        month: String? = nil, matching expectedID: String? = nil) async throws -> ParseResult {
+                        month: String? = nil, currency: String? = nil,
+                        matching expectedID: String? = nil) async throws -> ParseResult {
         let document = try readText(url, excluding: ids, matching: expectedID, firstPageOnly: false)
         // OCR can take a while. Honor a pause or key removal before sending text.
         let enabled = automatic ? await automaticStillEnabled() : false
         try Task.checkCancellation()
         var parsed = try StatementParser.parse(text: document.text, filename: url.lastPathComponent,
-                                               id: document.id, automatic: enabled, month: month)
+                                               id: document.id, automatic: enabled, month: month,
+                                               currency: currency, settings: settings)
         if document.usedOCR { parsed.warnings.insert("Scan detected. Check OCR results.", at: 0) }
         return parsed
     }

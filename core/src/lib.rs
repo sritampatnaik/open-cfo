@@ -14,9 +14,14 @@ mod pdf;
 mod swift;
 
 pub use ledger::*;
-pub use parser::{MonthHint, detect_month, month_bounds, parse, parse_for_month};
+pub use parser::{
+    MonthHint, currency_options, detect_month, detect_month_with_settings, month_bounds, parse,
+    parse_for_import, parse_for_month,
+};
 #[cfg(feature = "pdf")]
-pub use pdf::{parse_pdf, parse_pdf_for_month, preview_pdf};
+pub use pdf::{
+    parse_pdf, parse_pdf_for_import, parse_pdf_for_month, preview_pdf, preview_pdf_with_settings,
+};
 pub use store::Store;
 
 use sha2::{Digest, Sha256};

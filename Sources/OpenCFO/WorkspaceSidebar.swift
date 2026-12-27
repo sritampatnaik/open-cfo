@@ -85,14 +85,14 @@ struct WorkspaceSidebar: View {
 
     @ViewBuilder private var footer: some View {
         Button {
-            library.settingsTab = .openAI
+            library.settingsTab = .ai
             openSettings()
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "gearshape").frame(width: 18)
                 Text("Settings")
                 Spacer()
-                if library.openAIMode == .enabled {
+                if library.aiSettings?.activeProvider(mode: library.openAIMode) != nil {
                     Text("AI on").font(.caption).foregroundStyle(Color.incoming)
                 }
             }

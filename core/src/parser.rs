@@ -4,9 +4,11 @@ use chrono::{Datelike, NaiveDate};
 use regex::{Match, Regex};
 use std::sync::LazyLock;
 
+mod currency;
 mod month;
+pub use currency::currency_options;
 pub(crate) use month::MonthCue;
-pub use month::{MonthHint, detect_month, month_bounds};
+pub use month::{MonthHint, detect_month, detect_month_with_settings, month_bounds};
 
 const MONTHS: [&str; 12] = [
     "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
@@ -27,8 +29,6 @@ static DATES: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("static date pattern")
 });
-static CURRENCY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"\b(?:{CODES})\b")).expect("static currency pattern"));
 static MONEY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         &r"(?ix)(?:[+-]\s*|\(\s*)?
@@ -210,18 +210,6 @@ fn account_kind(header: &str) -> AccountKind {
     }
 }
 
-fn currency(header: &str) -> &str {
-    if let Some(code) = CURRENCY.find(header) {
-        code.as_str()
-    } else if header.contains("S$") {
-        "SGD"
-    } else if header.contains('₹') {
-        "INR"
-    } else {
-        ""
-    }
-}
-
 struct Posting<'a> {
     detail: &'a str,
     value: i64,
@@ -327,7 +315,7 @@ fn masked_text(statement: &Statement, lines: &[String]) -> String {
 
 /// Returns a draft: even with a known period, inferred signs need review.
 pub fn parse(text: &str, filename: &str, id: &str) -> ParseResult {
-    parse_rows(text, filename, id, None)
+    parse_rows(text, filename, id, None, None)
 }
 
 /// Only called after a user confirms the filing month. Use that year when
@@ -338,7 +326,30 @@ pub fn parse_for_month(
     id: &str,
     month: &str,
 ) -> crate::Result<ParseResult> {
-    Ok(parse_rows(text, filename, id, Some(month::bounds(month)?)))
+    Ok(parse_rows(
+        text,
+        filename,
+        id,
+        Some(month::bounds(month)?),
+        None,
+    ))
+}
+
+/// Apply both confirmed choices before building the masked extraction input.
+pub fn parse_for_import(
+    text: &str,
+    filename: &str,
+    id: &str,
+    month: &str,
+    currency: &str,
+) -> crate::Result<ParseResult> {
+    Ok(parse_rows(
+        text,
+        filename,
+        id,
+        Some(month::bounds(month)?),
+        Some(currency::confirmed(currency)?),
+    ))
 }
 
 fn issuer(header: &str) -> (&'static str, bool) {
@@ -356,6 +367,7 @@ fn parse_rows(
     filename: &str,
     id: &str,
     confirmed: Option<(NaiveDate, NaiveDate)>,
+    currency: Option<&str>,
 ) -> ParseResult {
     let lines = rows(text);
     // Don't mistake a payee or a card payment for the issuing bank or account type.
@@ -464,7 +476,10 @@ fn parse_rows(
         filename: filename.to_owned(),
         bank: bank.to_owned(),
         kind,
-        currency: currency(&header).to_owned(),
+        currency: currency
+            .or_else(|| currency::detect(&header, bank))
+            .unwrap_or_default()
+            .to_owned(),
         start: start
             .map(|d| d.to_string())
             .or_else(|| entries.iter().map(|e| &e.date).min().cloned())

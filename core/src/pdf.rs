@@ -1,4 +1,7 @@
-use crate::{Error, MonthHint, ParseResult, Result, detect_month, digest, parse, parse_for_month};
+use crate::{
+    Error, MonthHint, ParseResult, Result, ai, detect_month_with_settings, digest, parse,
+    parse_for_import, parse_for_month,
+};
 use pdf_extract::{Document, PlainTextOutput, output_doc, output_doc_page};
 
 const INVALID: Error = Error::Invalid("Unable to read this PDF.");
@@ -6,7 +9,7 @@ const INVALID: Error = Error::Invalid("Unable to read this PDF.");
 /// Portable text path. The Mac client can also feed PDFKit/Vision output
 /// directly to `parse`, keeping all interpretation and classification shared.
 pub fn parse_pdf(data: &[u8], filename: &str) -> Result<ParseResult> {
-    parse_document(data, filename, None)
+    parse_document(data, |text, id| Ok(parse(text, filename, id)))
 }
 
 /// Stage one reads only page one; it neither constructs postings nor prepares
@@ -16,23 +19,47 @@ pub fn preview_pdf(
     filename: &str,
     automatic: impl FnOnce() -> bool,
 ) -> Result<MonthHint> {
+    preview_pdf_with_settings(data, filename, &ai::Settings::default(), automatic)
+}
+
+pub fn preview_pdf_with_settings(
+    data: &[u8],
+    filename: &str,
+    settings: &ai::Settings,
+    automatic: impl FnOnce() -> bool,
+) -> Result<MonthHint> {
     let header = read_text(data, true)?;
     // Evaluate after local decoding so closing the queue during a slow read
     // doesn't start a new network request.
-    Ok(detect_month(&header, filename, automatic()))
+    Ok(detect_month_with_settings(
+        &header,
+        filename,
+        settings,
+        automatic(),
+    ))
 }
 
 pub fn parse_pdf_for_month(data: &[u8], filename: &str, month: &str) -> Result<ParseResult> {
-    parse_document(data, filename, Some(month))
+    parse_document(data, |text, id| parse_for_month(text, filename, id, month))
 }
 
-fn parse_document(data: &[u8], filename: &str, month: Option<&str>) -> Result<ParseResult> {
+pub fn parse_pdf_for_import(
+    data: &[u8],
+    filename: &str,
+    month: &str,
+    currency: &str,
+) -> Result<ParseResult> {
+    parse_document(data, |text, id| {
+        parse_for_import(text, filename, id, month, currency)
+    })
+}
+
+fn parse_document(
+    data: &[u8],
+    parse: impl FnOnce(&str, &str) -> Result<ParseResult>,
+) -> Result<ParseResult> {
     let text = read_text(data, false)?;
-    let id = digest(data);
-    let mut result = match month {
-        Some(month) => parse_for_month(&text, filename, &id, month)?,
-        None => parse(&text, filename, &id),
-    };
+    let mut result = parse(&text, &digest(data))?;
     if text.trim().is_empty() {
         result.warnings.insert(
             0,
@@ -149,6 +176,19 @@ mod tests {
         let preview = preview_pdf(&bytes, "test.pdf", || false).unwrap();
         assert_eq!(preview.month, "2026-01");
         assert_eq!(preview.bank, "DBS");
+        assert_eq!(preview.currency, "SGD");
+        assert!(!preview.currency_defaulted);
+        let edited = parse_pdf_for_import(&bytes, "test.pdf", &preview.month, "USD").unwrap();
+        assert_eq!(edited.statement.currency, "USD");
+        assert!(
+            edited
+                .masked_text
+                .lines()
+                .next()
+                .unwrap()
+                .contains(" · USD · ")
+        );
+        assert!(parse_pdf_for_import(&bytes, "test.pdf", &preview.month, "XXX").is_err());
         let confirmed = parse_pdf_for_month(&bytes, "test.pdf", "2026-02").unwrap();
         assert_eq!(confirmed.statement.month(), "2026-02");
         assert_eq!(confirmed.statement.entries[0].date, "2026-01-01");

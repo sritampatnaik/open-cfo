@@ -167,16 +167,21 @@ impl Workspace {
         };
         match action {
             Action::Settings => {
-                self.settings = Some(settings::Settings::new(self.store.openai_mode()?))
+                self.settings = Some(settings::Settings::new(
+                    self.store.openai_mode()?,
+                    self.store.ai_settings()?,
+                ))
             }
             Action::Import => {
                 if let Some(paths) = dialog().set_title("Import bank statements").pick_files()
                     && !paths.is_empty()
                 {
-                    let automatic = self.store.openai_mode()? == open_cfo_core::ai::Mode::Enabled;
+                    let settings = self.store.ai_settings()?;
+                    let automatic = settings.enabled(self.store.openai_mode()?);
                     self.months = Some(MonthQueue::scan(
                         paths,
                         &self.statements,
+                        settings,
                         automatic,
                         ctx.clone(),
                     )?);

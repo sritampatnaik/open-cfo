@@ -16,6 +16,7 @@ struct WorkspaceView: View {
     private struct Batch: Identifiable {
         let id = UUID()
         let urls: [URL]
+        let snapshot: Library.ImportSnapshot
     }
 
     var body: some View {
@@ -80,19 +81,21 @@ struct WorkspaceView: View {
         .dropDestination(for: URL.self) { urls, _ in
             // Net Worth has dedicated local-only PDF flows. Never route a drop
             // there to the bank statement importer, which may have AI enabled.
-            guard library.page != .netWorth, library.ready, batch == nil, !urls.isEmpty,
+            guard library.page != .netWorth, library.ready, let snapshot = library.importSnapshot,
+                  batch == nil, !urls.isEmpty,
                   urls.allSatisfy({ $0.isFileURL && $0.pathExtension.lowercased() == "pdf" })
             else { return false }
-            batch = Batch(urls: urls)
+            batch = Batch(urls: urls, snapshot: snapshot)
             return true
         } isTargeted: { targeted = $0 && library.page != .netWorth }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.pdf], allowsMultipleSelection: true) {
             switch $0 {
-            case .success(let urls): if !urls.isEmpty { batch = Batch(urls: urls) }
+            case .success(let urls):
+                if !urls.isEmpty, let snapshot = library.importSnapshot { batch = Batch(urls: urls, snapshot: snapshot) }
             case .failure(let error): library.error = error.localizedDescription
             }
         }
-        .sheet(item: $batch) { ImportSheet(library: library, urls: $0.urls) }
+        .sheet(item: $batch) { ImportSheet(library: library, urls: $0.urls, snapshot: $0.snapshot) }
         .alert("Open CFO", isPresented: Binding(get: { library.error != nil }, set: { _ in library.error = nil })) {
             if !library.ready { Button("Retry") { Task { await library.open() } } }
             Button("OK") {}
@@ -158,7 +161,7 @@ struct WorkspaceView: View {
             VStack(spacing: 16) {
                 LedgerMark().frame(width: 52, height: 52)
                 Text("Your first month").font(.system(size: 32))
-                Text("Drop bank or credit card PDFs here, confirm each month, then review transactions before saving on this Mac.")
+                Text("Drop bank or credit card PDFs here, confirm the month and currency, then review transactions before saving on this Mac.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 312)
                 Button("Choose PDFs…") { choosing = true }.buttonStyle(CapsuleAction(prominent: true))
                 Label("No account or bank login needed", systemImage: "lock")

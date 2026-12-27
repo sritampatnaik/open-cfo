@@ -6,6 +6,7 @@ private struct Draft: Identifiable {
     let url: URL
     var preview: (id: String, hint: MonthHint)?
     var month = ""
+    var currency = "SGD"
     var statement: Statement?
     var warnings: [String] = []
     var error: String?
@@ -36,12 +37,14 @@ struct ImportSheet: View {
     @State private var processed = 0
     @State private var saving = false
     @State private var reader: PDFReader
-    @State private var automatic = false
+    private let automatic: Bool
 
-    init(library: Library, urls: [URL]) {
+    init(library: Library, urls: [URL], snapshot: Library.ImportSnapshot) {
         self.library = library
-        _reader = State(initialValue: PDFReader { await library.automaticImportsEnabled() })
-        _automatic = State(initialValue: library.openAIMode == .enabled)
+        _reader = State(initialValue: PDFReader(settings: snapshot.settings) {
+            await library.automaticImportsEnabled(for: snapshot)
+        })
+        automatic = snapshot.automatic
         let items = urls.map { Draft(url: $0) }
         _drafts = State(initialValue: items)
         _selection = State(initialValue: items.first?.id)
@@ -51,7 +54,7 @@ struct ImportSheet: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 LedgerMark().frame(width: 23, height: 23)
-                Text(stage == .months ? "Assign statement months" : "Review statements")
+                Text(stage == .months ? "Confirm month and currency" : "Review statements")
                     .font(.system(size: 22)).tracking(-0.4)
                 Spacer()
                 if processed < drafts.count {
@@ -73,7 +76,7 @@ struct ImportSheet: View {
             }
         }
         .background(Color.paper).tint(Color.action)
-        .frame(minWidth: stage == .months ? 720 : 850, idealWidth: stage == .months ? 760 : 940,
+        .frame(minWidth: stage == .months ? 790 : 850, idealWidth: stage == .months ? 840 : 940,
                minHeight: stage == .months ? nil : 520, idealHeight: stage == .months ? nil : 610)
         .interactiveDismissDisabled()
         .task(id: stage) { await scan() }
@@ -88,13 +91,14 @@ struct ImportSheet: View {
         let selected = drafts.filter(\.included)
         let ready = processed == drafts.count && !selected.isEmpty && selected.allSatisfy(\.ready)
         return VStack(alignment: .leading, spacing: 0) {
-            Text("Check the month for each PDF. Next extracts transactions only from the files you include.")
+            Text("If the currency is unclear, we use SGD. Next extracts transactions only from the PDFs you include.")
                 .foregroundStyle(Color.muted).padding(.bottom, 18)
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
                     Text("PDF").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Month source").frame(width: 168, alignment: .leading)
+                    Text("Month source").frame(width: 148, alignment: .leading)
                     Text("Statement month").frame(width: 188, alignment: .leading)
+                    Text("Currency").frame(width: 88, alignment: .leading)
                 }
                 .font(.callout.weight(.medium)).foregroundStyle(Color.muted)
                 .padding(.leading, 46).padding(.trailing, 16).frame(height: 34)
@@ -114,7 +118,7 @@ struct ImportSheet: View {
                 CountBadge(count: selected.count, tint: .action)
                 Text("selected")
                 if processed < drafts.count {
-                    Text("· Checking months…")
+                    Text("· Checking months and currencies…")
                 } else if !selected.isEmpty && !ready {
                     Text("· Choose a month for each selected PDF").foregroundStyle(Color.action)
                 } else if drafts.allSatisfy({ $0.error != nil }) {
@@ -154,7 +158,9 @@ struct ImportSheet: View {
                         }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(draft.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                            Text(draft.status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            Text(draft.status).font(.caption)
+                                .foregroundStyle(selection == draft.id ? .primary : .secondary)
+                                .lineLimit(2)
                         }
                     }.tag(draft.id).padding(.vertical, 4)
                 }
@@ -195,7 +201,7 @@ struct ImportSheet: View {
                 try await reader.original(draft.url, matching: statement.wrappedValue.id)
             }
         } else {
-            ProgressView(automatic ? "Extracting with OpenAI…" : "Reading on this Mac…")
+            ProgressView("Reading transactions…")
         }
     }
 
@@ -208,7 +214,6 @@ struct ImportSheet: View {
         for index in drafts.indices.dropFirst(processed) {
             if Task.isCancelled { return }
             do {
-                automatic = automatic && library.openAIMode == .enabled
                 let draft = drafts[index]
                 switch stage {
                 case .months:
@@ -217,10 +222,11 @@ struct ImportSheet: View {
                     seen.insert(preview.id)
                     drafts[index].preview = preview
                     drafts[index].month = preview.hint.month
+                    drafts[index].currency = preview.hint.currency.isEmpty ? "SGD" : preview.hint.currency
                 case .review:
                     guard draft.included, draft.ready, let preview = draft.preview else { return }
                     let result = try await reader.extract(draft.url, excluding: seen, automatic: automatic,
-                                                          month: draft.month, matching: preview.id)
+                                                          month: draft.month, currency: draft.currency, matching: preview.id)
                     try Task.checkCancellation()
                     seen.insert(result.statement.id)
                     drafts[index].statement = result.statement
@@ -293,13 +299,19 @@ private struct MonthAssignmentRow: View {
                 let source = draft.month.isEmpty ? "Not detected" : draft.month == hint.month ? hint.source : "Manual"
                 Text(draft.included ? source : "Skipped")
                     .font(.callout).foregroundStyle(Color.muted).lineLimit(2)
-                    .frame(width: 168, alignment: .leading).help(hint.source)
+                    .frame(width: 148, alignment: .leading).help(hint.source)
                 StatementMonthPicker(month: $draft.month)
                     .disabled(!draft.included).opacity(draft.included ? 1 : 0.5)
+                VStack(spacing: 3) {
+                    StatementCurrencyPicker(currency: $draft.currency)
+                    Text(draft.currency != hint.currency ? "Manual" : hint.currencyDefaulted ? "Default" : "Detected")
+                        .font(.caption).foregroundStyle(Color.muted)
+                }
+                .disabled(!draft.included).opacity(draft.included ? 1 : 0.5)
             } else if draft.error != nil {
                 Label("Skipped", systemImage: "exclamationmark.triangle").foregroundStyle(Color.muted)
             } else {
-                Text("Waiting for month…").font(.callout).foregroundStyle(Color.muted)
+                Text("Checking PDF…").font(.callout).foregroundStyle(Color.muted)
             }
         }.padding(.horizontal, 16).frame(height: 64)
     }

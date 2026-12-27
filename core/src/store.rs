@@ -48,6 +48,10 @@ impl Store {
                  ledger BLOB NOT NULL,
                  document BLOB NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS ai_settings (
+                 id INTEGER PRIMARY KEY CHECK(id = 1),
+                 data BLOB NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS openai_import (
                  id INTEGER PRIMARY KEY CHECK(id = 1),
                  enabled INTEGER NOT NULL CHECK(enabled IN (0, 1))
@@ -56,7 +60,7 @@ impl Store {
         Ok(Self(connection))
     }
 
-    // Only opt-in state lives in SQLite. A new library is offline even if a
+    // OpenAI credentials stay outside SQLite. A new library is offline even if a
     // previous installation left an entry in the OS credential store.
     pub fn openai_mode(&self) -> Result<ai::Mode> {
         let enabled: Option<bool> = self

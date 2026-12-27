@@ -67,6 +67,14 @@ public actor StatementStore {
 
     deinit { cfo_close(handle) }
 
+    public func aiSettings() throws -> AISettings {
+        try JSONDecoder().decode(AISettings.self, from: RustCore.raw("aiSettings", nil as String?, store: handle))
+    }
+
+    public func saveAiSettings(_ settings: AISettings) throws -> AISettings {
+        try JSONDecoder().decode(AISettings.self, from: RustCore.raw("saveAiSettings", settings, store: handle))
+    }
+
     public func openAIMode() throws -> OpenAIMode {
         try JSONDecoder().decode(OpenAIMode.self, from: RustCore.raw("openaiMode", nil as String?, store: handle))
     }

@@ -316,6 +316,27 @@ pub fn category_picker(ui: &mut Ui, category: &mut Category) {
         });
 }
 
+pub fn currency_picker(ui: &mut Ui, currency: &mut String) -> bool {
+    let mut changed = false;
+    ComboBox::from_id_salt("statement-currency")
+        .selected_text(currency.as_str())
+        .width(86.0)
+        .show_ui(ui, |ui| {
+            // Older statements may have a valid code outside the current list.
+            let codes = open_cfo_core::currency_options();
+            if !codes.contains(&currency.as_str()) {
+                let _ = ui.selectable_label(true, currency.as_str());
+            }
+            for &code in codes {
+                if ui.selectable_label(currency == code, code).clicked() && currency != code {
+                    *currency = code.into();
+                    changed = true;
+                }
+            }
+        });
+    changed
+}
+
 pub fn category_chip(ui: &mut Ui, category: &mut Category) {
     ui.scope(|ui| {
         let widgets = &mut ui.visuals_mut().widgets;

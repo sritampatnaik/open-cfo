@@ -152,9 +152,12 @@ writing simulated balances or credentials to the ledger or keyring.
 1. From Overview, Transactions or Statements, press Ctrl+O (⌘O on Mac)
    to choose one or more unlocked bank or credit card PDFs. Each
    file can be up to 100 MB and 500 pages. The native Mac window also accepts drops.
-2. Check the suggested **month and year** for each PDF. Open CFO looks at the
-   first page for the statement's closing month and can fall back to the
-   filename locally. Pick a month for any unknowns or uncheck files to skip them.
+2. Check the suggested **month and currency** for each PDF. Open CFO looks at
+   the first page for the closing month and can fall back to the filename
+   locally. Choose a month for unknowns or uncheck files to skip them.
+   Currency detection runs on your device. If the header is missing or
+   ambiguous, the dropdown defaults to **SGD**. You can change the currency
+   before Next or in review. This changes the currency label, not the amounts.
 3. Click **Next** to extract transactions from the selected files. Compare
    each draft with the original (**View PDF** on native Mac). Check the bank,
    account type, currency, signs and rows. Use the category icons and labels
@@ -185,24 +188,49 @@ rows, foreign amounts and scans can produce wrong or missing transactions.
 postings in regenerated statements are flagged and unchecked by default.
 Overlapping periods are not automatically reconciled.
 
-### Optional automatic OpenAI imports
+### AI settings and category rules
 
-Imports run offline by default. To use OpenAI, open **Settings** in the sidebar
-(⌘, on Mac), enter your own [API key](https://platform.openai.com/api-keys)
+Imports run offline by default. Open **Settings → AI Settings** (⌘, on Mac)
+to choose a provider and a model for **Statement month**, **Transaction
+extraction** and **Categorization**. Choose **Built-in** for any task to
+run it without an LLM. Save to apply your choices to future imports; the
+app remembers each provider's models separately.
+
+Under **Category context** (**Categorization rules** on Windows/Linux), click
+**Add rule**, enter part of a description, and select a category. For example,
+put `GRABFOOD → Dining` above `GRAB → Transport`. The first match wins,
+ignoring case. Reorder with the arrows. You can save up to 50 rules of 1–80
+characters each. Only rules that win a match in the current batch are added
+to the categorization system prompt. Avoid sensitive text. Rules also override
+the model or built-in suggestion locally, even when AI is off or unavailable.
+You can still edit the result. Saved transactions aren't reprocessed.
+
+**Ollama** uses a running local installation at `127.0.0.1:11434`. Install
+the models you want in Ollama first (the defaults use `qwen3:4b` and
+`qwen3:8b`). Choose a preset or enter an installed model name using the
+pencil on Mac or the text field on Windows/Linux. Open CFO checks for local
+GGUF model metadata before sending input. It won't download a model, use
+an Ollama cloud model or fall back to OpenAI. If a model is unavailable,
+review the built-in result.
+
+#### Optional automatic OpenAI imports
+
+With **OpenAI** selected and saved, choose **Add API key** (**OpenAI key**
+on Windows/Linux), enter your own [API key](https://platform.openai.com/api-keys)
 and click **Save & enable** once. The key is stored in macOS Keychain, Windows
 Credential Manager or an unlocked Linux Secret Service keyring, not in SQLite.
 Saving checks the key's format; the first eligible import checks API access.
 API usage is billed to your OpenAI account.
 
-With OpenAI enabled, selecting or dropping PDFs starts a short month-only
-pass. When there are first-page date candidates, GPT‑6 Luna chooses among
+With the default OpenAI models enabled, selecting or dropping PDFs starts a short
+month-only pass. When there are first-page date candidates, GPT‑6 Luna chooses among
 them via Decisions. This request contains only normalized months (`YYYY-MM`)
 and fixed labels such as `period` or `closing`. It includes no original
 header text, filenames or transactions. If the model is unavailable or
 uncertain, the app falls back to local detection or asks you to choose.
 **Next** starts transaction processing for the files you kept.
 Choose **Pause** before selecting files you want to keep entirely offline.
-**Resume** reuses your saved key. **Remove key** disables automatic processing
+**Resume** reuses your saved key. **Remove key** disables OpenAI processing
 and deletes the local credential without revoking it at OpenAI. Changes apply
 to future imports; canceling cannot recall a request already sent. Existing
 statements aren't reprocessed.
@@ -213,10 +241,13 @@ long numbers and email addresses. **Masking can miss personal details.**
 The Rust core sends this text (potentially including banks, balances,
 merchants, dates and amounts) directly to the OpenAI Responses API over HTTPS
 for extraction with GPT‑6.2 Sol (`store: false`). The [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)
-then receives only verified description snippets in batches of up to 100.
+then receives verified description snippets in batches of up to 100 and matching rules.
 GPT‑6 Luna selects from the app's categories. **Other** includes
 refusals and choices below 0.75 confidence, a review heuristic, not an
-accuracy guarantee. Confirm that transfers really are internal before saving.
+accuracy guarantee. Other model choices use structured Responses (`store: false`)
+instead of Decisions. With built-in extraction and AI categorization, only
+descriptions present in the masked text are eligible for classification.
+Confirm that transfers really are internal before saving.
 The app never attaches the PDF, filename, local IDs or other statements.
 Decisions uses no prompt cache breakpoints and has no `store` parameter.
 [OpenAI's API data retention policies](https://developers.openai.com/api/docs/guides/your-data)
@@ -226,7 +257,7 @@ the local draft with an explanation. Check the results before saving the batch.
 
 ## Storage and tests
 
-Imported PDFs, transactions and Net Worth balances stay in one SQLite database:
+Imported PDFs, transactions, AI preferences, category rules and Net Worth balances stay in one SQLite database:
 
 - Windows: `%LOCALAPPDATA%\OpenCFO\ledger.sqlite`
 - Linux: `$XDG_DATA_HOME/OpenCFO/ledger.sqlite` (default `~/.local/share/OpenCFO/ledger.sqlite`)
@@ -237,7 +268,7 @@ OpenAI imports and Finnhub quotes are separate, optional services. Enabling
 automatic imports does not enable stock lookups or send your Net Worth data.
 
 Deleting the app doesn't remove the database or saved credentials. Before
-uninstalling, disconnect brokers in **Settings → Brokerages**, remove the OpenAI key in **Settings → OpenAI** and the Finnhub key in
+uninstalling, disconnect brokers in **Settings → Brokerages**, remove the OpenAI key in **Settings → AI Settings** and the Finnhub key in
 **Net Worth → US prices** (**Finnhub quotes** on Windows/Linux). Then quit the
 app and remove the OpenCFO data directory above, including SQLite sidecar files.
 

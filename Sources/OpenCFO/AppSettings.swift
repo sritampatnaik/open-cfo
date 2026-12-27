@@ -1,23 +1,25 @@
+import OpenCFOStorage
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable {
-    case openAI = "OpenAI"
+    case ai = "AI Settings"
     case brokerages = "Brokerages"
 }
 
 struct AppSettings: View {
     @Bindable var library: Library
-    @State private var updatingKey = false
+    @State private var updatingAI = false
+    @State private var draft: AISettings?
     @FocusState private var focusedTab: SettingsTab?
 
     var body: some View {
-        let busy = updatingKey || library.brokerBusy
+        let busy = updatingAI || library.brokerBusy
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 ForEach(SettingsTab.allCases, id: \.self) { tab in
                     let selected = library.settingsTab == tab
                     Button { library.settingsTab = tab } label: {
-                        Label(tab.rawValue, systemImage: tab == .openAI ? "sparkles" : "building.columns")
+                        Label(tab.rawValue, systemImage: tab == .ai ? "sparkles" : "building.columns")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(selected ? Color.action : Color.muted)
                             .frame(maxWidth: .infinity, minHeight: 32)
@@ -40,14 +42,20 @@ struct AppSettings: View {
             .padding(.horizontal, 26).padding(.top, 18).disabled(busy)
             Group {
                 switch library.settingsTab {
-                case .openAI:
-                    ScrollView { OpenAISettings(library: library, busy: $updatingKey) }
+                case .ai:
+                    if library.ready, let draft = Binding($draft), let models = library.aiModels {
+                        AISettingsPane(library: library, models: models, draft: draft, busy: $updatingAI)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
                 case .brokerages: BrokerageSettings(library: library)
                 }
             }
-            .frame(height: 374)
+            .frame(height: 520)
         }
-        .frame(width: 556)
+        .frame(width: 592)
+        .onChange(of: library.aiSettings, initial: true) { _, saved in draft = saved }
+        .onDisappear { draft = library.aiSettings }
         .onChange(of: library.settingsTab) { _, selected in focusedTab = selected }
         .background(Color.sidebar).foregroundStyle(Color.ink).tint(Color.action)
         .preventClose(busy)

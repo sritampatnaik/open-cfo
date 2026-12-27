@@ -25,9 +25,13 @@ final class StatementTests: XCTestCase {
         let hint = try StatementParser.detectMonth(text: example, filename: "statement.pdf")
         XCTAssertEqual(hint.month, "2026-01")
         XCTAssertEqual(hint.bank, "DBS")
+        XCTAssertEqual(hint.currency, "SGD")
+        XCTAssertFalse(hint.currencyDefaulted)
         XCTAssertFalse(hint.source.isEmpty)
         let unknown = try StatementParser.detectMonth(text: "03/01/2026 Cafe -12.00", filename: "statement.pdf")
         XCTAssertTrue(unknown.month.isEmpty)
+        XCTAssertEqual(unknown.currency, "SGD")
+        XCTAssertTrue(unknown.currencyDefaulted)
 
         let text = "DBS Savings Account SGD\n31 Dec Cafe -10.00\n02 Jan Salary +100.00"
         var statement = try StatementParser.parse(text: text, filename: "statement.pdf", id: "one",
@@ -59,6 +63,77 @@ final class StatementTests: XCTestCase {
         }
         let paused = try await store.configureOpenAI(.pause)
         XCTAssertEqual(paused, .off)
+    }
+
+    func testModelChoicesAndRulesRoundTripWithoutChangingKeyMode() async throws {
+        let store = try StatementStore()
+        let models = try AIModels.available()
+        var settings = try await store.aiSettings()
+        XCTAssertEqual(settings, try models.defaults())
+        XCTAssertFalse(settings.automaticImportsEnabled(mode: .off))
+        XCTAssertFalse(settings.automaticImportsEnabled(mode: .paused))
+        XCTAssertEqual(settings.activeProvider(mode: .enabled), .openai)
+        XCTAssertTrue(models.openai.category.contains("local"))
+        settings.openai.category = "local"
+        settings.provider = .ollama
+        settings.ollama.extraction = "custom:8b"
+        settings.rules = [CategoryRule(contains: "  GRAB ", category: .transport)]
+        let saved = try await store.saveAiSettings(settings)
+        XCTAssertEqual(saved.rules, [CategoryRule(contains: "GRAB", category: .transport)])
+        XCTAssertEqual(saved.ollama.extraction, "custom:8b")
+        XCTAssertEqual(saved.openai.category, "local")
+        XCTAssertTrue(saved.automaticImportsEnabled(mode: .off))
+        XCTAssertEqual(saved.activeProvider(mode: .paused), .ollama)
+        let mode = try await store.openAIMode()
+        XCTAssertEqual(mode, .off)
+
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
+        XCTAssertEqual(Set(object.keys), ["provider", "openai", "ollama", "rules"])
+        XCTAssertEqual(object["rules"] as? [[String: String]], [["contains": "GRAB", "category": "Transport"]])
+        for invalid in [" ", "grab", String(repeating: "x", count: 81)] {
+            var draft = saved
+            draft.rules.append(CategoryRule(contains: invalid, category: .dining))
+            do {
+                _ = try await store.saveAiSettings(draft)
+                XCTFail("Invalid rules must not overwrite the saved settings")
+            } catch is CoreError {}
+        }
+        let reloaded = try await store.aiSettings()
+        XCTAssertEqual(reloaded, saved)
+    }
+
+    func testOfflineRulesHonorOrderAndCurrencyOverrideWithoutChangingReviewedRows() async throws {
+        let store = try StatementStore()
+        var settings = try await store.aiSettings()
+        settings.rules = [
+            CategoryRule(contains: "grab food", category: .dining),
+            CategoryRule(contains: "GRAB", category: .transport)
+        ]
+        settings = try await store.saveAiSettings(settings)
+        let text = "DBS Savings Account USD\n03 Jan Grab Food -12.00\n05 Jan Grab Ride -6.00"
+        let pdf = Data(text.utf8)
+        let hint = try StatementParser.detectMonth(text: text, filename: "test.pdf", settings: settings)
+        XCTAssertEqual(hint.currency, "USD")
+        XCTAssertFalse(hint.currencyDefaulted)
+        let codes = try StatementParser.currencies()
+        XCTAssertEqual(codes.first, "SGD")
+        XCTAssertTrue(codes.contains("EUR"))
+        func extract() throws -> Statement {
+            try StatementParser.parse(text: text, filename: "test.pdf", id: RustCore.digest(pdf), automatic: false,
+                                      month: "2026-01", currency: "EUR", settings: settings).statement
+        }
+        var reviewed = try extract()
+        XCTAssertEqual(reviewed.currency, "EUR")
+        XCTAssertEqual(reviewed.entries.map(\.category), [.dining, .transport])
+        let first = try XCTUnwrap(reviewed.entries.indices.first)
+        reviewed.entries[first].category = .other
+        reviewed.currency = "GBP"
+        try await store.insert(reviewed, pdf: pdf)
+        settings.rules.reverse()
+        settings = try await store.saveAiSettings(settings)
+        XCTAssertEqual(try extract().entries.map(\.category), [.transport, .transport])
+        let saved = try await store.all()
+        XCTAssertEqual(saved, [reviewed])
     }
 
     func testCrossYearAndExactMonthlyTotals() throws {
@@ -294,6 +369,31 @@ final class StatementTests: XCTestCase {
             _ = try await reader.original(file, matching: draft.id)
             XCTFail("Changed document should not be saved")
         } catch PDFReadError.changed {}
+    }
+
+    func testPDFReaderSnapshotsRulesAndRechecksPermissionForBothPasses() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try writePDF([example], to: file)
+        var settings = try AIModels.available().defaults()
+        settings.provider = .ollama
+        settings.ollama = TaskModels(month: "local", extraction: "local", category: "local")
+        XCTAssertNil(settings.activeProvider(mode: .enabled))
+        settings.rules = [CategoryRule(contains: "cafe", category: .travel)]
+        let checks = expectation(description: "Permission checked after each PDF read")
+        checks.expectedFulfillmentCount = 2
+        let reader = PDFReader(settings: settings) {
+            checks.fulfill()
+            return false
+        }
+        settings.rules.removeAll()
+        let preview = try await reader.preview(file, excluding: [], automatic: true)
+        XCTAssertEqual(preview.hint.currency, "SGD")
+        let statement = try await reader.extract(file, excluding: [], automatic: true,
+                                                 month: preview.hint.month, currency: "USD", matching: preview.id).statement
+        await fulfillment(of: [checks], timeout: 1)
+        XCTAssertEqual(statement.currency, "USD")
+        XCTAssertEqual(statement.entries.first?.category, .travel)
     }
     #endif
 }

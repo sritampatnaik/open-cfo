@@ -1,4 +1,4 @@
-use crate::style;
+use crate::{brokerages::Brokerages, style};
 use eframe::egui::{CentralPanel, RichText, TextEdit, Ui};
 use open_cfo_core::{
     Store,
@@ -6,6 +6,8 @@ use open_cfo_core::{
 };
 
 pub struct Settings {
+    show_brokerages: bool,
+    brokerages: Brokerages,
     mode: Mode,
     key: String,
     error: Option<String>,
@@ -15,6 +17,8 @@ pub struct Settings {
 impl Settings {
     pub fn new(mode: Mode) -> Self {
         Self {
+            show_brokerages: false,
+            brokerages: Brokerages::default(),
             mode,
             key: String::new(),
             error: None,
@@ -38,13 +42,30 @@ impl Settings {
     }
 
     pub fn show(&mut self, ui: &mut Ui, store: &Store) -> bool {
+        self.brokerages.poll();
         let mut done = false;
         style::sidebar(ui, |ui| {
-            done = style::nav(ui, "←   Back to workspace", false);
-            style::nav(ui, "⚙   Settings", true);
+            ui.add_enabled_ui(!self.brokerages.busy(), |ui| {
+                done = style::nav(ui, "←   Back to workspace", false);
+                ui.add_space(18.0);
+                style::caption(ui, "Settings");
+                if style::nav(ui, "OpenAI imports", !self.show_brokerages) {
+                    self.brokerages = Brokerages::default();
+                    self.show_brokerages = false;
+                }
+                if style::nav(ui, "Brokerages", self.show_brokerages) {
+                    self.key.clear();
+                    self.confirming = false;
+                    self.show_brokerages = true;
+                }
+            });
         });
         CentralPanel::no_frame().frame(style::page()).show(ui, |ui| {
             ui.set_max_width(590.0);
+            if self.show_brokerages {
+                self.brokerages.show(ui, store);
+                return;
+            }
             ui.horizontal(|ui| {
                 ui.label(RichText::new("OpenAI imports").size(26.0));
                 ui.weak(match self.mode {
@@ -108,7 +129,7 @@ impl Settings {
             ui.add_space(8.0);
             ui.weak("OpenAI may receive dates, amounts, balances and merchant names. Masking can miss personal details. API charges apply. Original PDFs stay on this device.");
         });
-        done
+        done && !self.brokerages.busy()
     }
 }
 
@@ -118,18 +139,13 @@ fn settings_fit_at_minimum_size() {
     let ctx = egui::Context::default();
     style::configure(&ctx);
     let store = Store::open(":memory:").unwrap();
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(920.0, 540.0));
     for mode in [Mode::Off, Mode::Enabled, Mode::Paused] {
         let mut settings = Settings::new(mode);
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            ..Default::default()
-        };
-        ctx.run_ui(input, |ui| {
-            assert!(!settings.show(ui, &store));
-            assert!(screen.expand(1.0).contains_rect(ui.min_rect()));
-        })
-        .textures_delta
-        .clear();
+        for expected in ["OpenAI API key", "Connect"] {
+            crate::assert_minimum_ui(&ctx, &["Brokerages", expected], |ui| {
+                assert!(!settings.show(ui, &store));
+            });
+            settings.show_brokerages = true;
+        }
     }
 }

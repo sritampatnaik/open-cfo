@@ -23,6 +23,9 @@ enum LedgerPage: String, CaseIterable {
 final class Library {
     private var store: StatementStore?
     private(set) var openAIMode = OpenAIMode.off
+    private(set) var portfolio: Portfolio?
+    private(set) var brokerBusy = false
+    var settingsTab = SettingsTab.openAI
     private(set) var statements: [Statement] = []
     private var index: MonthSummary.Index = [:]
     private(set) var ready = false
@@ -136,9 +139,16 @@ final class Library {
         } catch { self.error = error.localizedDescription }
     }
 
-    func portfolio(_ change: PortfolioChange? = nil) async throws -> Portfolio {
+    func loadPortfolio(_ change: PortfolioChange? = nil) async throws {
         guard let store else { throw CocoaError(.fileReadUnknown) }
-        return try await store.portfolio(change)
+        portfolio = try await store.portfolio(change)
+    }
+
+    func updateBroker(_ provider: String, _ change: BrokerChange) async throws {
+        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        brokerBusy = true
+        defer { brokerBusy = false }
+        portfolio = try await store.broker(provider, change)
     }
 
     func document(_ id: String) async throws -> Data {

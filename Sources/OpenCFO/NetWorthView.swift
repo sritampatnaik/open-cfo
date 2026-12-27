@@ -15,14 +15,14 @@ private enum Editor: Identifiable {
 
 struct NetWorthView: View {
     let library: Library
-    @State private var portfolio: Portfolio?
+    @Environment(\.openSettings) private var openSettings
     @State private var editing: Editor?
     @State private var refreshing: String?
     @State private var error: String?
 
     var body: some View {
         ScrollView {
-            if let p = portfolio {
+            if let p = library.portfolio {
                 VStack(alignment: .leading, spacing: 22) {
                     summary(p)
                     HStack(spacing: 10) {
@@ -35,12 +35,15 @@ struct NetWorthView: View {
                         Button("US prices", systemImage: "arrow.triangle.2.circlepath") { editing = .prices }
                             .help("Manage optional Finnhub quotes")
                     }.buttonStyle(CapsuleAction())
-                    if p.items.isEmpty {
+                    if p.items.isEmpty && p.brokers.isEmpty {
                         ContentUnavailableView("Track your first balance", systemImage: "chart.pie",
-                            description: Text("Add shares and savings, then subtract any debt. Statement transactions don’t change these balances."))
+                            description: Text("Add shares and savings or connect a brokerage, then subtract any debt. Statement transactions don’t change these balances."))
                             .padding(.vertical, 24).frame(maxWidth: .infinity).paperCard()
                     }
-                    let foreign = Set(p.items.map(\.currency)).subtracting([p.base]).sorted()
+                    if !p.providers.isEmpty || !p.brokers.isEmpty {
+                        brokerages(p)
+                    }
+                    let foreign = p.foreignCurrencies
                     if !foreign.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Exchange rates").font(.headline)
@@ -73,7 +76,7 @@ struct NetWorthView: View {
                 .disabled(refreshing != nil)
                 .sheet(item: $editing) { editor in
                     BalanceEditor(editor: editor, portfolio: p) { change in
-                        portfolio = try await library.portfolio(change)
+                        try await library.loadPortfolio(change)
                         editing = nil
                     }
                 }
@@ -90,12 +93,12 @@ struct NetWorthView: View {
     }
 
     private func load(_ change: PortfolioChange? = nil) async {
-        do { portfolio = try await library.portfolio(change) }
+        do { try await library.loadPortfolio(change) }
         catch { self.error = error.localizedDescription }
     }
 
     private func summary(_ p: Portfolio) -> some View {
-        let missing = p.values.filter { $0 == nil }.count
+        let missing = p.missingValueCount
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(missing > 0 ? "Partial total" : "Estimated net worth").foregroundStyle(Color.muted)
@@ -112,10 +115,93 @@ struct NetWorthView: View {
             Divider()
             HStack(spacing: 12) {
                 metric("Stocks", cents: p.stocks, base: p.base, color: .action)
+                metric("Brokerages", cents: p.brokerTotal, base: p.base, color: .ledger(0x8480CF, 0xC3BAF5))
                 metric("Savings", cents: p.savings, base: p.base, color: .incoming)
                 metric("Debt", cents: -p.debts, base: p.base, color: .outgoing)
             }
         }.padding(22).paperCard()
+    }
+
+    private func brokerages(_ p: Portfolio) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Brokerages", systemImage: "building.columns")
+                    .font(.system(size: 17, weight: .medium))
+                Spacer()
+                Button(p.brokers.isEmpty ? "Connect brokerage" : "Manage & refresh", systemImage: "gearshape") {
+                    library.settingsTab = .brokerages
+                    openSettings()
+                }.buttonStyle(CapsuleAction())
+            }
+            ForEach(p.brokers) { broker in
+                Divider()
+                DisclosureGroup {
+                    brokerDetails(broker)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(p.providers.first { $0.id == broker.provider }?.name ?? broker.provider)
+                                .fontWeight(.medium)
+                            Text("All accounts · \(broker.updated)").font(.callout).foregroundStyle(Color.muted)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Text(money(Decimal(broker.total) / 100, broker.currency)).font(.body.weight(.medium))
+                            if !broker.included {
+                                Text("Excluded from total")
+                            } else if let value = broker.value {
+                                if broker.currency != p.base {
+                                    Text("In total: \(money(Decimal(value) / 100, p.base))").foregroundStyle(Color.muted)
+                                }
+                            } else {
+                                Button("Set \(broker.currency) rate") { editing = .rate(broker.currency) }
+                                    .buttonStyle(.link)
+                            }
+                        }
+                        .monospacedDigit().font(.callout)
+                        .foregroundStyle(broker.included ? Color.ink : Color.muted)
+                    }
+                }
+            }
+        }.padding(16).paperCard()
+    }
+
+    private func brokerDetails(_ broker: BrokerSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("The broker’s total already includes cash and holdings.")
+                .font(.callout).foregroundStyle(Color.muted)
+            ForEach(broker.cash.indices, id: \.self) { index in
+                let cash = broker.cash[index]
+                HStack {
+                    Text("Cash · \(cash.currency)")
+                    Spacer()
+                    Text(money(Decimal(cash.amount) / 100, cash.currency))
+                }
+            }
+            if !broker.positions.isEmpty {
+                Divider()
+                Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
+                    GridRow {
+                        Text("Holding").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Quantity").gridColumnAlignment(.trailing)
+                        Text("P&L").gridColumnAlignment(.trailing)
+                    }.font(.callout).foregroundStyle(Color.muted)
+                    ForEach(broker.positions.indices, id: \.self) { index in
+                        let holding = broker.positions[index]
+                        GridRow {
+                            Text(holding.name).lineLimit(2).help(holding.name)
+                            Text(holding.quantity)
+                            if let profit = holding.profit {
+                                Text(money(Decimal(profit) / 100, holding.currency))
+                                    .foregroundStyle(profit < 0 ? Color.outgoing : profit > 0 ? Color.incoming : Color.ink)
+                            } else {
+                                Text("—").foregroundStyle(Color.muted)
+                            }
+                        }
+                    }
+                }
+            }
+        }.monospacedDigit().padding(.top, 10)
     }
 
     private func metric(_ label: String, cents: Int64, base: String, color: Color) -> some View {

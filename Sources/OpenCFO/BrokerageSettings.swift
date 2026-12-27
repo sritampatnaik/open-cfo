@@ -1,0 +1,250 @@
+import OpenCFOStorage
+import SwiftUI
+
+private extension BrokerProvider {
+    var setupGuide: URL? { URL(string: guideUrl) }
+}
+
+struct BrokerageSettings: View {
+    let library: Library
+    @State private var error: String?
+    @State private var loaded = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Brokerages").font(.system(size: 22, weight: .medium))
+                    Spacer()
+                    Label("Read-only", systemImage: "lock").font(.callout).foregroundStyle(Color.muted)
+                }
+                if loaded && library.portfolio?.brokers.isEmpty == false {
+                    Text("Refresh here to update Net Worth. Open CFO can’t place trades.")
+                } else {
+                    Text("See balances and holdings in Net Worth. Open CFO can’t place trades. Snapshots update when you connect or refresh, never in the background.")
+                }
+                if let error {
+                    Text(error).foregroundStyle(Color.outgoing)
+                    Button("Retry") { Task { await load() } }.buttonStyle(CapsuleAction())
+                } else if loaded, let portfolio = library.portfolio {
+                    ForEach(portfolio.providers) { provider in
+                        BrokerCard(library: library, provider: provider, portfolio: portfolio)
+                    }
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                Label("Credentials stay in macOS Keychain.", systemImage: "key")
+                    .font(.callout).foregroundStyle(Color.muted)
+            }
+            .padding(26)
+        }
+        .task(id: library.ready) { if library.ready { await load() } }
+    }
+
+    private func load() async {
+        error = nil
+        loaded = false
+        do {
+            try await library.loadPortfolio()
+            loaded = true
+        }
+        catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct BrokerCard: View {
+    let library: Library
+    let provider: BrokerProvider
+    let portfolio: Portfolio
+    @State private var setup = false
+    @State private var confirmDisconnect = false
+    @State private var progress: String?
+    @State private var error: String?
+
+    private var snapshot: BrokerSnapshot? { portfolio.brokers.first { $0.provider == provider.id } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: snapshot == nil ? 14 : 9) {
+            HStack(spacing: 12) {
+                Image(systemName: "building.columns")
+                    .font(.system(size: 18)).foregroundStyle(Color.action)
+                    .frame(width: 38, height: 38).background(Color.highlight, in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(provider.name).font(.system(size: 16, weight: .medium))
+                    if let snapshot {
+                        Text("Updated \(snapshot.updated)").font(.callout).foregroundStyle(Color.muted)
+                    } else {
+                        Text("Not connected").font(.callout).foregroundStyle(Color.muted)
+                    }
+                }
+                Spacer()
+                if let progress {
+                    ProgressView().controlSize(.small)
+                    Text(progress).font(.callout).foregroundStyle(Color.muted)
+                } else if snapshot != nil {
+                    Label("Connected", systemImage: "checkmark.circle.fill")
+                        .font(.callout).foregroundStyle(Color.incoming)
+                } else {
+                    Button("Connect", systemImage: "plus") { setup = true }
+                        .buttonStyle(CapsuleAction(prominent: true))
+                }
+            }
+            if let error { Text(error).foregroundStyle(Color.outgoing) }
+            Divider()
+            if let snapshot {
+                balances(snapshot)
+                Divider()
+                HStack {
+                    Button("Disconnect…") { confirmDisconnect = true }
+                        .buttonStyle(.plain).foregroundStyle(Color.outgoing)
+                    Spacer()
+                    Button("Reconnect") { setup = true }.buttonStyle(CapsuleAction())
+                    Button("Refresh", systemImage: "arrow.clockwise") {
+                        update(.refresh, "Refreshing balances…")
+                    }.buttonStyle(CapsuleAction(prominent: true))
+                }
+            } else {
+                Text("See the total across all your \(provider.name) accounts, plus cash balances, holdings and available profit or loss.")
+                    .font(.callout).foregroundStyle(Color.muted)
+                if let guide = provider.setupGuide {
+                    Link("\(provider.name) setup guide ↗", destination: guide)
+                }
+            }
+        }
+        .padding(18).paperCard().disabled(library.brokerBusy || !library.ready)
+        .sheet(isPresented: $setup) {
+            BrokerSetup(library: library, provider: provider, reconnecting: snapshot != nil)
+        }
+        .onChange(of: setup) { _, showing in if showing { error = nil } }
+        .alert("Disconnect \(provider.name)?", isPresented: $confirmDisconnect) {
+            Button("Cancel", role: .cancel) {}
+            Button("Disconnect", role: .destructive) { update(.disconnect, "Disconnecting…") }
+        } message: {
+            Text("This removes the snapshot and saved credentials from this Mac. It won’t revoke access at \(provider.name). Revoke access separately with your broker.")
+        }
+    }
+
+    @ViewBuilder private func balances(_ snapshot: BrokerSnapshot) -> some View {
+        HStack {
+            Text("All accounts").foregroundStyle(Color.muted)
+            Spacer()
+            Text(money(Decimal(snapshot.total) / 100, snapshot.currency)).font(.headline).monospacedDigit()
+        }
+        Toggle("Include in Net Worth", isOn: Binding(get: { snapshot.included }, set: {
+            update(.include($0), "Updating Net Worth…")
+        })).toggleStyle(.switch).controlSize(.small)
+        if !portfolio.items.isEmpty {
+            Label("Check for duplicates in your manual holdings before including this balance.",
+                  systemImage: "exclamationmark.triangle")
+                .font(.callout).foregroundStyle(Color.muted)
+        }
+        if snapshot.included && snapshot.value == nil {
+            Text("Set a \(snapshot.currency) rate in Net Worth to include this balance in your \(portfolio.base) total.")
+                .font(.callout).foregroundStyle(Color.outgoing)
+        }
+    }
+
+    private func update(_ change: BrokerChange, _ message: String) {
+        guard progress == nil, !library.brokerBusy else { return }
+        progress = message
+        error = nil
+        Task {
+            defer { progress = nil }
+            do { try await library.updateBroker(provider.id, change) }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct BrokerSetup: View {
+    let library: Library
+    let provider: BrokerProvider
+    let reconnecting: Bool
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var editingKey: Bool
+    @State private var appKey = ""
+    @State private var signingIn = false
+    @State private var cancelling = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Connect \(provider.name)").font(.system(size: 22, weight: .medium))
+            if signingIn {
+                HStack(spacing: 12) {
+                    ProgressView().controlSize(.small)
+                    Text(cancelling ? "Cancelling sign-in…" : "Finish signing in with \(provider.name) in your browser. Open CFO will wait up to two minutes.")
+                }
+            } else {
+                Text(provider.instructions)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("App Key").font(.headline)
+                    SecureField(reconnecting ? "Leave blank to reuse your saved App Key" : "Paste your App Key", text: $appKey)
+                        .textFieldStyle(.roundedBorder).accessibilityLabel("App Key")
+                        .focused($editingKey)
+                    Text("Never enter a secret or password here. You’ll sign in with \(provider.name) in your default browser.")
+                        .font(.callout).foregroundStyle(Color.muted)
+                    Divider()
+                    Text("Register this redirect URL without a port").font(.headline)
+                    HStack {
+                        Text(provider.redirect).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                        Spacer()
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(provider.redirect, forType: .string)
+                        }.buttonStyle(.link)
+                    }
+                }.padding(16).paperCard()
+                HStack {
+                    if let url = URL(string: provider.setupUrl) {
+                        Link("Open \(provider.name) app management ↗", destination: url)
+                    }
+                    Spacer()
+                    if let guide = provider.setupGuide { Link("Setup guide ↗", destination: guide) }
+                }
+            }
+            if let error { Text(error).foregroundStyle(Color.outgoing) }
+            HStack {
+                Spacer()
+                Button("Cancel") { cancel() }.disabled(cancelling)
+                    .buttonStyle(CapsuleAction()).keyboardShortcut(.cancelAction)
+                if !signingIn {
+                    Button("Sign in with \(provider.name)") { connect() }
+                        .buttonStyle(CapsuleAction(prominent: true)).keyboardShortcut(.defaultAction)
+                        .disabled(!reconnecting && appKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .padding(26).frame(width: 484).fixedSize(horizontal: false, vertical: true)
+        .background(Color.sidebar).foregroundStyle(Color.ink).tint(Color.action)
+        .interactiveDismissDisabled(signingIn)
+        .defaultFocus($editingKey, true)
+        .onDisappear { appKey = "" }
+    }
+
+    private func connect() {
+        let key = appKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !signingIn, reconnecting || !key.isEmpty else { return }
+        appKey = ""
+        error = nil
+        signingIn = true
+        Task {
+            do {
+                try await library.updateBroker(provider.id, .connect(appKey: key))
+                dismiss()
+            } catch {
+                if cancelling { dismiss() }
+                else { self.error = error.localizedDescription }
+                signingIn = false
+            }
+        }
+    }
+
+    private func cancel() {
+        guard signingIn else { dismiss(); return }
+        do {
+            cancelling = try StatementStore.cancelBroker()
+            if !cancelling { error = "No browser request is waiting. If sign-in continues, try Cancel again." }
+        } catch { self.error = "Couldn’t cancel sign-in. Try again." }
+    }
+}

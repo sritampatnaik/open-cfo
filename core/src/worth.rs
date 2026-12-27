@@ -1,5 +1,5 @@
 //! Current balances, independent of monthly transaction flows.
-use crate::{Error, Result, Store, parse_cents};
+use crate::{Error, Result, Store, broker, parse_cents};
 use chrono::{DateTime, Utc};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,12 @@ pub struct Snapshot {
     pub rates: BTreeMap<String, String>,
     pub items: Vec<Position>,
     pub connected: bool,
+    #[serde(skip_deserializing)]
+    pub providers: Vec<broker::Provider>,
+    #[serde(skip_deserializing)]
+    pub brokers: Vec<broker::Account>,
+    #[serde(skip_deserializing, rename = "brokerTotal")]
+    pub broker_total: i64,
     // Computed fields are returned to the clients but never trusted on load.
     #[serde(skip_deserializing)]
     pub values: Vec<Option<i64>>,
@@ -79,7 +85,7 @@ fn positive(text: &str) -> Option<i128> {
     (scaled > 0).then_some(scaled)
 }
 
-fn code(s: &str) -> Result<String> {
+pub(crate) fn code(s: &str) -> Result<String> {
     let c = s.trim().to_ascii_uppercase();
     if iso_currency::Currency::from_code(&c).is_none() {
         return Err(Error::Invalid("Enter a currency code, e.g. SGD or USD."));
@@ -108,7 +114,7 @@ fn rate(text: &str) -> Result<i128> {
 
 impl Position {
     fn value(&self, base: &str, rates: &BTreeMap<String, String>) -> Result<Option<i64>> {
-        let (qty, price) = if self.kind == Kind::Stock {
+        let scaled = if self.kind == Kind::Stock {
             let shares = positive(&self.shares).ok_or(Error::Invalid(
                 "Enter positive shares with up to 6 decimal places.",
             ))?;
@@ -118,36 +124,48 @@ impl Position {
             let price = positive(&self.amount).ok_or(Error::Invalid(
                 "Enter a positive price with up to 6 decimal places or leave it blank.",
             ))?;
-            (shares, price)
+            shares * price
         } else {
             let cents = parse_cents(&self.amount)
                 .filter(|v| *v >= 0)
                 .ok_or(Error::Invalid(
                     "Enter a non-negative balance with up to 2 decimal places.",
                 ))?;
-            (SCALE, i128::from(cents) * (SCALE / 100))
+            i128::from(cents) * CENT
         };
-        let fx = if self.currency == base {
-            SCALE
-        } else if let Some(text) = rates.get(&self.currency) {
-            rate(text)?
+        let signed = if self.kind == Kind::Debt {
+            -scaled
         } else {
-            return Ok(None);
+            scaled
         };
-        // Round each converted position once to the nearest cent so displayed
-        // line items always add up, including for fractional shares.
-        let divisor = SCALE * SCALE * SCALE / 100;
-        let scaled = (qty * price)
-            .checked_mul(fx)
-            .and_then(|v| v.checked_add(divisor / 2))
-            .ok_or(TOO_LARGE)?;
-        let cents = i64::try_from(scaled / divisor).map_err(|_| TOO_LARGE)?;
-        Ok(Some(if self.kind == Kind::Debt {
-            -cents
-        } else {
-            cents
-        }))
+        convert(signed, &self.currency, base, rates)
     }
+}
+
+// Quantities and prices are both in millionths. Round once, after conversion,
+// including negative brokerage equity, so displayed line items always add up.
+const CENT: i128 = SCALE * SCALE / 100;
+fn convert(
+    amount: i128,
+    currency: &str,
+    base: &str,
+    rates: &BTreeMap<String, String>,
+) -> Result<Option<i64>> {
+    let fx = if currency == base {
+        SCALE
+    } else if let Some(text) = rates.get(currency) {
+        rate(text)?
+    } else {
+        return Ok(None);
+    };
+    let divisor = CENT * SCALE;
+    let scaled = amount
+        .abs()
+        .checked_mul(fx)
+        .and_then(|v| v.checked_add(divisor / 2))
+        .ok_or(TOO_LARGE)?;
+    let cents = i64::try_from(scaled / divisor).map_err(|_| TOO_LARGE)?;
+    Ok(Some(if amount < 0 { -cents } else { cents }))
 }
 
 impl Snapshot {
@@ -164,7 +182,19 @@ impl Snapshot {
                 *subtotal = subtotal.checked_add(cents.abs()).ok_or(TOO_LARGE)?;
             }
         }
-        self.total = self.stocks.checked_add(self.savings).ok_or(TOO_LARGE)? - self.debts;
+        for account in self.brokers.iter_mut().filter(|a| a.included) {
+            account.value = convert(
+                i128::from(account.total) * CENT,
+                &account.currency,
+                &self.base,
+                &self.rates,
+            )?;
+            if let Some(value) = account.value {
+                self.broker_total = self.broker_total.checked_add(value).ok_or(TOO_LARGE)?;
+            }
+        }
+        let manual = self.stocks.checked_add(self.savings).ok_or(TOO_LARGE)? - self.debts;
+        self.total = manual.checked_add(self.broker_total).ok_or(TOO_LARGE)?;
         Ok(self)
     }
 
@@ -284,13 +314,16 @@ impl Store {
                 row.get(0)
             })
             .optional()?;
-        match bytes {
-            Some(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            None => Ok(Snapshot {
+        let mut snapshot: Snapshot = match bytes {
+            Some(bytes) => serde_json::from_slice(&bytes)?,
+            None => Snapshot {
                 base: "SGD".into(),
                 ..Default::default()
-            }),
-        }
+            },
+        };
+        snapshot.providers = broker::PROVIDERS.to_vec();
+        snapshot.brokers = self.broker_accounts()?;
+        Ok(snapshot)
     }
 
     pub fn worth(&self) -> Result<Snapshot> {

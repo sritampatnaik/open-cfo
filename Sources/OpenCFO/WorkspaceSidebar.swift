@@ -3,11 +3,13 @@ import SwiftUI
 
 struct WorkspaceSidebar: View {
     @Bindable var library: Library
+    @Environment(\.openSettings) private var openSettings
     let categories: [Category]
     let focus: FocusState<Bool>.Binding
     let toggle: () -> Void
     @State private var monthsExpanded = true
     @State private var categoriesExpanded = true
+    @FocusState private var toggleFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -15,7 +17,10 @@ struct WorkspaceSidebar: View {
                 Spacer()
                 Button("Hide sidebar", systemImage: "sidebar.left", action: toggle)
                     .labelStyle(.iconOnly).buttonStyle(.plain)
-                    .frame(width: 28, height: 24).foregroundStyle(.secondary)
+                    .focused($toggleFocused).focusEffectDisabled()
+                    .frame(width: 28, height: 24)
+                    .foregroundStyle(toggleFocused ? Color.action : .secondary)
+                    .background(toggleFocused ? Color.highlight : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                     .help("Hide sidebar (⌘S)")
             }
             .frame(height: 38)
@@ -58,7 +63,10 @@ struct WorkspaceSidebar: View {
                     }
                 }
             }.scrollIndicators(.never)
-            SettingsLink {
+            Button {
+                library.settingsTab = .openAI
+                openSettings()
+            } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "gearshape").frame(width: 18)
                     Text("Settings")

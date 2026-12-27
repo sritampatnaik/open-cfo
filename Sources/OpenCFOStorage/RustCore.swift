@@ -102,6 +102,16 @@ public actor StatementStore {
         _ = try RustCore.raw("remove", id, store: handle)
     }
 
+    public func broker(_ provider: String, _ change: BrokerChange) throws -> Portfolio {
+        let request = BrokerRequest(provider: provider, change: change)
+        return try JSONDecoder().decode(Portfolio.self, from: RustCore.raw("broker", request, store: handle))
+    }
+
+    // Never enqueue cancellation behind the actor's synchronous browser wait.
+    public static func cancelBroker() throws -> Bool {
+        try JSONDecoder().decode(Bool.self, from: RustCore.raw("cancelBroker", nil as String?))
+    }
+
     public func portfolio(_ change: PortfolioChange? = nil) throws -> Portfolio {
         struct Command<T: Encodable>: Encodable {
             let action: String

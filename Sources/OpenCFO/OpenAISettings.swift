@@ -3,8 +3,9 @@ import SwiftUI
 
 struct OpenAISettings: View {
     let library: Library
+    @Binding var busy: Bool
+    @FocusState private var editingKey: Bool
     @State private var key = ""
-    @State private var busy = false
     @State private var error: String?
     @State private var confirmRemoval = false
 
@@ -27,6 +28,7 @@ struct OpenAISettings: View {
                 Text("OpenAI API key").font(.headline)
                 SecureField(configured ? "Enter a replacement key" : "sk-…", text: $key)
                     .textFieldStyle(.roundedBorder).accessibilityLabel("OpenAI API key")
+                    .focused($editingKey)
                 HStack {
                     Label(configured ? "Key saved in macOS Keychain" : "Stored securely in macOS Keychain",
                           systemImage: "lock").foregroundStyle(.secondary).font(.callout)
@@ -55,8 +57,8 @@ struct OpenAISettings: View {
                 .font(.callout).foregroundStyle(.secondary)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(26).padding(.bottom, 6).frame(width: 510)
-        .background(Color.sidebar).foregroundStyle(Color.ink).tint(Color.action)
+        .padding(26).padding(.bottom, 6)
+        .defaultFocus($editingKey, true)
         .onDisappear { key = ""; error = nil }
         .alert("Remove the OpenAI key from this Mac?", isPresented: $confirmRemoval) {
             Button("Cancel", role: .cancel) {}

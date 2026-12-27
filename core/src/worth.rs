@@ -1,5 +1,5 @@
 //! Current balances, independent of monthly transaction flows.
-use crate::{Error, Result, Store, broker, parse_cents};
+use crate::{Error, Result, Store, broker, parse_cents, reports::Reports};
 use chrono::{DateTime, Utc};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,8 @@ pub struct Snapshot {
     pub providers: Vec<broker::Provider>,
     #[serde(skip_deserializing)]
     pub brokers: Vec<broker::Account>,
+    #[serde(skip_deserializing)]
+    pub reports: Reports,
     #[serde(skip_deserializing, rename = "brokerTotal")]
     pub broker_total: i64,
     // Computed fields are returned to the clients but never trusted on load.
@@ -193,8 +195,32 @@ impl Snapshot {
                 self.broker_total = self.broker_total.checked_add(value).ok_or(TOO_LARGE)?;
             }
         }
+        // Reports are snapshots, not flows. Convert the latest included SGD
+        // balances once each, never historical months or both totals and rows.
+        for report in [&mut self.reports.endowus, &mut self.reports.cpf]
+            .into_iter()
+            .flatten()
+        {
+            report.value = convert(
+                i128::from(report.total) * CENT,
+                "SGD",
+                &self.base,
+                &self.rates,
+            )?;
+        }
+        let endowus = self
+            .reports
+            .endowus
+            .as_ref()
+            .and_then(|r| r.value)
+            .unwrap_or(0);
+        self.broker_total = self.broker_total.checked_add(endowus).ok_or(TOO_LARGE)?;
+        let cpf = self.reports.cpf.as_ref().and_then(|r| r.value).unwrap_or(0);
         let manual = self.stocks.checked_add(self.savings).ok_or(TOO_LARGE)? - self.debts;
-        self.total = manual.checked_add(self.broker_total).ok_or(TOO_LARGE)?;
+        self.total = manual
+            .checked_add(self.broker_total)
+            .and_then(|sum| sum.checked_add(cpf))
+            .ok_or(TOO_LARGE)?;
         Ok(self)
     }
 
@@ -323,6 +349,7 @@ impl Store {
         };
         snapshot.providers = broker::PROVIDERS.to_vec();
         snapshot.brokers = self.broker_accounts()?;
+        snapshot.reports = self.reports()?;
         Ok(snapshot)
     }
 

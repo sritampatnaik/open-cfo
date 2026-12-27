@@ -63,8 +63,22 @@ public actor PDFReader {
         return parsed
     }
 
+    /// Reports always use local extraction. Keep the exact bytes that the user
+    /// reviews so choosing a different file on disk can't change the saved PDF.
+    public func report(_ url: URL, kind: String) throws -> (report: Report, pdf: Data) {
+        let document = try readText(url, excluding: [], firstPageOnly: false)
+        let input = ["kind": kind, "filename": url.lastPathComponent, "text": document.text]
+        let reply = try RustCore.raw("parseReport", input, pdf: document.data)
+        var report = try JSONDecoder().decode(Report.self, from: reply)
+        if document.usedOCR {
+            report.warning = ["Scan detected. Check OCR results.", report.warning]
+                .filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        return (report, document.data)
+    }
+
     private func readText(_ url: URL, excluding ids: Set<String>, matching expectedID: String? = nil,
-                          firstPageOnly: Bool) throws -> (id: String, text: String, usedOCR: Bool) {
+                          firstPageOnly: Bool) throws -> (id: String, text: String, usedOCR: Bool, data: Data) {
         try Task.checkCancellation()
         let data = try read(url)
         let id = try RustCore.digest(data)
@@ -90,7 +104,7 @@ public actor PDFReader {
             pages.append(text)
         }
         try Task.checkCancellation()
-        return (id, pages.joined(separator: "\n"), usedOCR)
+        return (id, pages.joined(separator: "\n"), usedOCR, data)
     }
 
     private func recognize(_ page: PDFPage) throws -> String {

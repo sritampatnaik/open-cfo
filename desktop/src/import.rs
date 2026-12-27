@@ -278,7 +278,7 @@ pub struct Batch<T> {
 }
 
 impl<T: Send + 'static> Batch<T> {
-    fn start<J: Send + 'static>(
+    pub(crate) fn start<J: Send + 'static>(
         jobs: Vec<J>,
         known: &[Statement],
         ctx: egui::Context,

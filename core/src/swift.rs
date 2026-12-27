@@ -2,6 +2,7 @@
 //! PDF bytes never go through JSON. The Swift actor serializes store access.
 use crate::{
     Category, Entry, Error, MonthSummary, Result, Statement, Store, digest, parse, parse_cents,
+    reports,
 };
 use serde::{Deserialize, Serialize};
 use std::{panic::AssertUnwindSafe, ptr};
@@ -39,6 +40,25 @@ enum Request {
     Worth,
     ChangeWorth(crate::worth::Change),
     RefreshStock(String),
+    BrokerLogo(String),
+    ParseReport {
+        kind: reports::Kind,
+        text: String,
+        filename: String,
+    },
+    SaveReport(reports::Report),
+    GetReport {
+        kind: reports::Kind,
+        month: String,
+    },
+    ReportPdf {
+        kind: reports::Kind,
+        month: String,
+    },
+    RemoveReport {
+        kind: reports::Kind,
+        month: String,
+    },
     Broker(crate::broker::Action),
     CancelBroker,
 }
@@ -84,6 +104,18 @@ fn handle(store: Option<&Store>, request: Request, pdf: &[u8]) -> Result<Vec<u8>
         Request::Document(id) => store()?.document(&id),
         Request::Remove(id) => json(store()?.remove(&id)?),
         Request::Worth => json(store()?.worth()?),
+        Request::BrokerLogo(id) => reports::logo(&id)
+            .map(<[u8]>::to_vec)
+            .ok_or(Error::Invalid("No logo for this brokerage.")),
+        Request::ParseReport {
+            kind,
+            text,
+            filename,
+        } => json(reports::parse(kind, &text, &filename, pdf)?),
+        Request::SaveReport(report) => json(store()?.save_report(&report, pdf)?),
+        Request::GetReport { kind, month } => json(store()?.report(kind, &month)?),
+        Request::ReportPdf { kind, month } => store()?.report_pdf(kind, &month),
+        Request::RemoveReport { kind, month } => json(store()?.remove_report(kind, &month)?),
         Request::Broker(action) => json(store()?.broker(action)?),
         Request::CancelBroker => json(crate::broker::cancel()),
         Request::ChangeWorth(change) => json(store()?.change_worth(change)?),

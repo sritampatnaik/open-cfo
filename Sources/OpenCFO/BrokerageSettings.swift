@@ -12,31 +12,29 @@ struct BrokerageSettings: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("Brokerages").font(.system(size: 22, weight: .medium))
+                    Text("Brokerages").font(.system(size: 20, weight: .medium))
                     Spacer()
                     Label("Read-only", systemImage: "lock").font(.callout).foregroundStyle(Color.muted)
-                }
-                if loaded && library.portfolio?.brokers.isEmpty == false {
-                    Text("Refresh here to update Net Worth. Open CFO can’t place trades.")
-                } else {
-                    Text("See balances and holdings in Net Worth. Open CFO can’t place trades. Snapshots update when you connect or refresh, never in the background.")
                 }
                 if let error {
                     Text(error).foregroundStyle(Color.outgoing)
                     Button("Retry") { Task { await load() } }.buttonStyle(CapsuleAction())
                 } else if loaded, let portfolio = library.portfolio {
+                    if let reports = portfolio.reports {
+                        EndowusCard(library: library, reports: reports)
+                    }
                     ForEach(portfolio.providers) { provider in
                         BrokerCard(library: library, provider: provider, portfolio: portfolio)
                     }
                 } else {
                     ProgressView().controlSize(.small)
                 }
-                Label("Credentials stay in macOS Keychain.", systemImage: "key")
+                Label("Credentials stay in macOS Keychain. Open CFO can’t place trades.", systemImage: "key")
                     .font(.callout).foregroundStyle(Color.muted)
             }
-            .padding(26)
+            .padding(.horizontal, 26).padding(.vertical, 16)
         }
         .task(id: library.ready) { if library.ready { await load() } }
     }
@@ -52,6 +50,29 @@ struct BrokerageSettings: View {
     }
 }
 
+struct BrokerLogo: View {
+    let provider: String
+    var size: CGFloat = 38
+
+    private static let images = ["saxo", "endowus"].reduce(into: [String: NSImage]()) { images, key in
+        if let data = try? StatementStore.brokerLogo(key) { images[key] = NSImage(data: data) }
+    }
+
+    var body: some View {
+        Group {
+            if let image = Self.images[provider] {
+                Image(nsImage: image).resizable().scaledToFit()
+            } else {
+                Image(systemName: "building.columns").foregroundStyle(Color.action)
+            }
+        }
+        .frame(width: size, height: size)
+        .background(Color.highlight)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
+
 private struct BrokerCard: View {
     let library: Library
     let provider: BrokerProvider
@@ -64,11 +85,9 @@ private struct BrokerCard: View {
     private var snapshot: BrokerSnapshot? { portfolio.brokers.first { $0.provider == provider.id } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: snapshot == nil ? 14 : 9) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 12) {
-                Image(systemName: "building.columns")
-                    .font(.system(size: 18)).foregroundStyle(Color.action)
-                    .frame(width: 38, height: 38).background(Color.highlight, in: Circle())
+                BrokerLogo(provider: provider.id)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(provider.name).font(.system(size: 16, weight: .medium))
                     if let snapshot {
@@ -104,14 +123,14 @@ private struct BrokerCard: View {
                     }.buttonStyle(CapsuleAction(prominent: true))
                 }
             } else {
-                Text("See the total across all your \(provider.name) accounts, plus cash balances, holdings and available profit or loss.")
+                Text("Connect or refresh to update cash and holdings in Net Worth. No background sync.")
                     .font(.callout).foregroundStyle(Color.muted)
                 if let guide = provider.setupGuide {
                     Link("\(provider.name) setup guide ↗", destination: guide)
                 }
             }
         }
-        .padding(18).paperCard().disabled(library.brokerBusy || !library.ready)
+        .padding(14).paperCard().disabled(library.brokerBusy || !library.ready)
         .sheet(isPresented: $setup) {
             BrokerSetup(library: library, provider: provider, reconnecting: snapshot != nil)
         }

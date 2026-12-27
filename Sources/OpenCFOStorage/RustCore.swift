@@ -107,6 +107,29 @@ public actor StatementStore {
         return try JSONDecoder().decode(Portfolio.self, from: RustCore.raw("broker", request, store: handle))
     }
 
+    public static func brokerLogo(_ provider: String) throws -> Data {
+        try RustCore.raw("brokerLogo", provider)
+    }
+
+    public func saveReport(_ report: Report, pdf: Data) throws -> Portfolio {
+        let reply = try RustCore.raw("saveReport", report, pdf: pdf, store: handle)
+        return try JSONDecoder().decode(Portfolio.self, from: reply)
+    }
+
+    public func report(kind: String, month: String) throws -> Report {
+        let reply = try RustCore.raw("getReport", ["kind": kind, "month": month], store: handle)
+        return try JSONDecoder().decode(Report.self, from: reply)
+    }
+
+    public func reportPDF(kind: String, month: String) throws -> Data {
+        try RustCore.raw("reportPdf", ["kind": kind, "month": month], store: handle)
+    }
+
+    public func removeReport(kind: String, month: String) throws -> Portfolio {
+        let reply = try RustCore.raw("removeReport", ["kind": kind, "month": month], store: handle)
+        return try JSONDecoder().decode(Portfolio.self, from: reply)
+    }
+
     // Never enqueue cancellation behind the actor's synchronous browser wait.
     public static func cancelBroker() throws -> Bool {
         try JSONDecoder().decode(Bool.self, from: RustCore.raw("cancelBroker", nil as String?))

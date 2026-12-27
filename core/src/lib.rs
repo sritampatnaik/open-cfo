@@ -3,6 +3,7 @@ pub mod ai;
 pub mod broker;
 mod ledger;
 mod parser;
+pub mod reports;
 mod store;
 pub mod worth;
 

@@ -11,5 +11,6 @@ path = "src/main.rs"
 
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "system_fonts", "clipboard", "wayland", "x11"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 open-cfo-core = { path = "../core", features = ["pdf"] }
 rfd = "0.18.0"

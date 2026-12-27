@@ -7,9 +7,14 @@ final class PortfolioTests: XCTestCase {
         let portfolio = try await store.portfolio()
         let saxo = try XCTUnwrap(portfolio.providers.first { $0.id == "saxo" })
         XCTAssertEqual(saxo.redirect, "http://127.0.0.1/opencfo/callback")
-        var setup = try XCTUnwrap(URLComponents(string: saxo.setupUrl))
-        setup.fragment = nil
-        XCTAssertEqual(setup.string, "https://www.developer.saxo/openapi/appmanagement")
+        XCTAssertEqual(saxo.steps.map { $0.url?.absoluteString }, [
+            "https://www.developer.saxo/accounts/sim/signup",
+            "https://www.developer.saxo/openapi/appmanagement#/",
+            nil
+        ])
+        XCTAssertTrue(saxo.steps.first?.detail.contains("SIM") == true)
+        XCTAssertTrue(saxo.steps.last?.title.contains("PKCE") == true)
+        XCTAssertTrue(saxo.guideUrl.hasPrefix("https://www.developer.saxo/openapi/learn/"))
         XCTAssertTrue(portfolio.brokers.isEmpty)
         XCTAssertEqual(portfolio.brokerTotal, 0)
         XCTAssertFalse(try StatementStore.cancelBroker())

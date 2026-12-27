@@ -2,6 +2,29 @@ use super::*;
 use crate::worth::{Change, Kind, Position};
 use std::cell::RefCell;
 
+#[test]
+fn saxo_setup_links_are_attached_to_the_relevant_steps() {
+    let [account, live, auth] = saxo::PROVIDER.steps else {
+        panic!("Expected three setup steps");
+    };
+    assert_eq!(
+        account.url,
+        Some("https://www.developer.saxo/accounts/sim/signup")
+    );
+    assert!(account.detail.contains("SIM"));
+    assert_eq!(
+        live.url,
+        Some("https://www.developer.saxo/openapi/appmanagement#/")
+    );
+    assert!(live.title.contains("LIVE") && live.detail.contains("read-only"));
+    assert!(auth.detail.contains("PKCE") && auth.detail.contains("without a port"));
+    assert!(
+        saxo::PROVIDER
+            .guide_url
+            .starts_with("https://www.developer.saxo/openapi/learn/")
+    );
+}
+
 #[derive(Default)]
 struct FakeStore(RefCell<Option<String>>);
 

@@ -74,19 +74,27 @@ connection is for a personal, funded account held directly with Saxo. Each user
 needs their own [Saxo application](https://www.developer.saxo/openapi/appmanagement#/).
 Open CFO does not have a shared application key or a trading interface.
 
-1. Follow [Saxo’s setup guide](https://www.developer.saxo/openapi/learn/direct-clients-request-for-openapi-application-credentials-for-the-live-environ).
-   Create and test a SIM app before requesting LIVE access. Select native
-   [Authorization Code with PKCE](https://www.developer.saxo/openapi/learn/oauth-authorization-code-grant-pkce)
-   and leave trading **disabled**. Register `http://127.0.0.1/opencfo/callback`
-   without a port. Open CFO listens only on loopback, on a temporary port during sign-in.
-2. Enter only the **LIVE App Key** in Settings. Never paste a secret, password
-   or access token. Sign in on Saxo’s website in your browser, then return to Open CFO.
-3. Check **Net Worth**. The snapshot shows the combined value of all your Saxo
-   accounts, cash by currency, positions, quantities and available trading P&L.
-   Cash and positions are details of Saxo’s total, not extra assets. With
-   existing manual entries the snapshot starts excluded. Check for overlaps
-   before enabling **Include in Net Worth**. Set a rate if Saxo’s reporting
-   currency differs from yours.
+1. [Create a Saxo developer account](https://www.developer.saxo/accounts/sim/signup).
+   Sign in to the developer portal, then create and test a SIM app.
+2. [Request a LIVE app](https://www.developer.saxo/openapi/appmanagement#/).
+   In **Live Apps**, link your funded account and choose **Request LIVE app**.
+   Leave trading **disabled**.
+3. Choose [Authorization Code Grant (PKCE)](https://www.developer.saxo/openapi/learn/oauth-authorization-code-grant-pkce),
+   not plain Code. Copy `http://127.0.0.1/opencfo/callback` from Open CFO and
+   register it as the redirect URL **without a port**. Open CFO listens only
+   on loopback, on a temporary port during sign-in.
+
+[Full Saxo setup instructions](https://www.developer.saxo/openapi/learn/direct-clients-request-for-openapi-application-credentials-for-the-live-environ)
+
+Enter only the **LIVE App Key** in Settings. Never paste a secret, password
+or access token. Sign in on Saxo’s website in your browser, then return to Open CFO.
+
+Check **Net Worth**. The snapshot shows the combined value of all your Saxo
+accounts, cash by currency, positions, quantities and available trading P&L.
+Cash and positions are details of Saxo’s total, not extra assets. With
+existing manual entries the snapshot starts excluded. Check for overlaps
+before enabling **Include in Net Worth**. Set a rate if Saxo’s reporting
+currency differs from yours.
 
 Use **Refresh** in Brokerages for a new snapshot. Open CFO only requests portfolio
 data on connect or refresh. A failed request keeps the last snapshot. If Saxo

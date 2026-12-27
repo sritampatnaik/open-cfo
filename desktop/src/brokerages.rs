@@ -258,21 +258,34 @@ fn card(
 }
 
 fn setup(ui: &mut Ui, provider: &Provider, key: &mut String, reconnecting: bool) -> Option<Action> {
-    ui.horizontal_wrapped(|ui| {
-        ui.hyperlink_to(
-            format!("Set up your {} app", provider.name),
-            provider.setup_url,
-        );
-        ui.hyperlink_to("Setup guide", provider.guide_url);
-    });
-    ui.label(provider.instructions);
-    style::caption(ui, "Registered redirect URL (no port)");
+    ui.spacing_mut().item_spacing.y = 6.0;
+    for (index, step) in provider.steps.iter().enumerate() {
+        ui.horizontal_top(|ui| {
+            style::count(ui, index + 1);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let title = RichText::new(step.title).strong();
+                if let Some(url) = step.url {
+                    ui.hyperlink_to(title, url);
+                } else {
+                    ui.label(title);
+                }
+                ui.weak(RichText::new(step.detail).size(13.0));
+            });
+        });
+    }
     ui.horizontal(|ui| {
+        ui.add_space(30.0);
         ui.monospace(provider.redirect);
         if ui.button("Copy URL").clicked() {
             ui.ctx().copy_text(provider.redirect.into());
         }
     });
+    ui.hyperlink_to(
+        format!("Full {} setup instructions", provider.name),
+        provider.guide_url,
+    );
+    ui.separator();
     ui.strong("App Key");
     ui.weak("Enter only the App Key. Never enter a secret or your brokerage password here.");
     let mut edit = TextEdit::singleline(key)
@@ -348,27 +361,15 @@ fn setup_login_and_connected_cards_fit_at_minimum_size() {
     render(
         &mut page,
         &[
-            "Setup guide",
+            "Create a Saxo developer account",
+            "Request a LIVE app",
+            "Choose PKCE, not plain Code",
+            "Full Saxo setup instructions",
             "http://127.0.0.1/opencfo/callback",
             "App Key",
             "Continue in browser",
         ],
     );
-    let instructions = page
-        .snapshot
-        .as_ref()
-        .unwrap()
-        .providers
-        .iter()
-        .find(|provider| provider.id == "saxo")
-        .unwrap()
-        .instructions;
-    for term in ["LIVE", "PKCE", "SIM", "read-only"] {
-        assert!(
-            instructions.contains(term),
-            "Missing {term} in {instructions}"
-        );
-    }
     let (tx, result) = mpsc::channel();
     page.pending = Some(Pending {
         status: "Connecting…".into(),

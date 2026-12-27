@@ -169,7 +169,10 @@ impl Dashboard {
 
     pub fn show(&mut self, ui: &mut Ui, statements: &[Statement], store: &Store) -> Action {
         self.portfolio.poll(store);
-        let mut action = if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O))
+        // Net Worth has local-only report imports. Don't open the optional
+        // AI-backed bank importer while reviewing investment balances.
+        let mut action = if self.page != Page::NetWorth
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O))
         {
             Action::Import
         } else {

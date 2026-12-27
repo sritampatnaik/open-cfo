@@ -89,6 +89,55 @@ fn connect() -> Action {
 }
 
 #[test]
+fn saxo_and_local_reports_contribute_independently_of_manual_savings() {
+    use crate::reports::{self, Kind as ReportKind, Report};
+    let db = Store::open(":memory:").unwrap();
+    let secret = FakeStore::default();
+    db.broker_with(connect(), &[provider()], |_| Ok(&secret))
+        .unwrap();
+    db.change_worth(Change::Rate {
+        currency: "USD".into(),
+        rate: "1.5".into(),
+    })
+    .unwrap();
+    db.change_worth(Change::Save(Position {
+        kind: Kind::Savings,
+        name: "Savings".into(),
+        currency: "SGD".into(),
+        amount: "100".into(),
+        ..Default::default()
+    }))
+    .unwrap();
+    let pdf = b"%PDF-1.7 sample";
+    let fund = reports::parse(
+        ReportKind::Endowus,
+        "Equity CPF SGD 150.20",
+        "2024-01.pdf",
+        pdf,
+    )
+    .unwrap();
+    db.save_report(&fund, pdf).unwrap();
+    let mut cpf = Report::cpf("2024-02");
+    for row in &mut cpf.rows {
+        row.amount = "10.00".into();
+    }
+    let state = db.save_report(&cpf, &[]).unwrap();
+    assert_eq!(state.broker_total, 18752 + 15020);
+    assert_eq!(state.total, state.broker_total + 10000 + 3000);
+    let state = db
+        .broker_with(
+            Action::Disconnect {
+                provider: "saxo".into(),
+            },
+            &[provider()],
+            |_| Ok(&secret),
+        )
+        .unwrap();
+    assert_eq!(state.broker_total, 15020);
+    assert_eq!(state.total, 28020);
+}
+
+#[test]
 fn manual_entries_are_preserved_and_refresh_replaces_one_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ledger.sqlite");

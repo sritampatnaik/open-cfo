@@ -5,6 +5,7 @@ mod dashboard;
 mod import;
 mod overview;
 mod portfolio;
+mod reports;
 mod review;
 mod settings;
 mod style;

@@ -8,7 +8,8 @@ const ENDOWUS: &str = "Endowus\nStatement period 1 Dec 2024 to 31 Dec 2024\n\
     Amundi World Index   CPF-OA  320.217  10.338   S$3,310.22\n\
     Income Fund   SRS  100.23  18.771  1,881.21\n\
     Cash Smart   Cash  309.15\n\
-    Total holdings 5,500.58\nTransactions\n01 Dec 2024 Deposit SGD 1,000.00";
+    Total holdings 5,500.58\nTransactions\n01 Dec 2024 Deposit SGD 1,000.00\n\
+    Amundi World Index CPF SGD 2,000.00";
 
 fn sample() -> Report {
     parse(Kind::Endowus, ENDOWUS, "endowus.pdf", PDF).unwrap()

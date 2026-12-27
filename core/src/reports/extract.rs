@@ -5,7 +5,7 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 static MONEY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:SGD\s*|S?\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\b").unwrap()
+    Regex::new(r"(?i)(?:SGD\s*|S?\$\s*)?([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)\.[0-9]{2}\b").unwrap()
 });
 static OTHER_CURRENCY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b(?:USD|HKD|EUR|GBP|AUD|JPY|MYR|US\$|HK\$)|[€£¥]").unwrap());
@@ -15,7 +15,9 @@ fn amounts(line: &str) -> impl Iterator<Item = (usize, String)> + '_ {
         let before = line[..m.start()].trim_end();
         if before.ends_with(['-', '−', '('])
             || line[..m.start()].ends_with(['.', ','])
-            || line[m.end()..].trim_start().starts_with(['%', ')'])
+            || line[m.end()..]
+                .trim_start()
+                .starts_with(['%', ')', '-', '−'])
         {
             return None;
         }
@@ -41,6 +43,8 @@ fn cpf(lines: &[&str], rows: &mut [Balance]) {
         if OTHER_CURRENCY.is_match(line)
             || upper.contains("CONTRIBUTION")
             || upper.contains("INTEREST")
+            || upper.contains("RETIREMENT ACCOUNT")
+            || upper.contains("WITHDRAWAL")
         {
             pending.clear();
             continue;
@@ -92,10 +96,12 @@ fn endowus(lines: &[&str]) -> Vec<Balance> {
     let mut fund_table = false;
     let mut source = "Other";
     let mut goal = None;
+    let mut transactions = false;
     for line in lines {
         let upper = line.to_ascii_uppercase();
         if [
             "TRANSACTIONS",
+            "TRANSACTION HISTORY",
             "TRADE DATE",
             "REDEMPTIONS",
             "DISTRIBUTIONS",
@@ -109,6 +115,7 @@ fn endowus(lines: &[&str]) -> Vec<Balance> {
             fund_table = false;
             goal = None;
             source = "Other";
+            transactions = true;
             continue;
         }
         if OTHER_CURRENCY.is_match(line)
@@ -136,6 +143,7 @@ fn endowus(lines: &[&str]) -> Vec<Balance> {
                 && !upper.contains(':')
             {
                 in_table = true;
+                transactions = false;
                 fund_table = upper.contains("FUND NAME") || upper.contains("HOLDINGS");
             }
             if upper.starts_with("FUNDING SOURCE")
@@ -147,6 +155,7 @@ fn endowus(lines: &[&str]) -> Vec<Balance> {
             }
             if upper.starts_with("GOAL NAME:") || upper.starts_with("INVESTMENT GOAL:") {
                 goal = line.split_once(':').map(|(_, s)| s.trim());
+                transactions = false;
                 in_table = false;
                 fund_table = false;
                 source = "Other";
@@ -155,7 +164,7 @@ fn endowus(lines: &[&str]) -> Vec<Balance> {
         };
         let prefix = &line[..offset];
         let label = VALUE.find(prefix);
-        if !in_table && label.is_none() && funding.is_none() {
+        if transactions || (!in_table && label.is_none() && funding.is_none()) {
             continue;
         }
         if upper.starts_with(|c: char| c.is_ascii_digit())
@@ -232,7 +241,9 @@ fn endowus(lines: &[&str]) -> Vec<Balance> {
     // A report can list both the goal summary and its underlying funds.
     // Never add two different levels of that hierarchy together.
     let mut rows = if funds.is_empty() { goals } else { funds };
-    rows.extend(cash);
+    if rows.len() < 500 {
+        rows.extend(cash);
+    }
     rows
 }
 

@@ -1,4 +1,7 @@
-use crate::style::{self, money};
+use crate::{
+    reports::{self, Editor},
+    style::{self, money},
+};
 use eframe::egui::{self, RichText, ScrollArea, TextEdit, Ui};
 use open_cfo_core::{
     Store,
@@ -12,6 +15,8 @@ use std::thread;
 pub struct Brokerages {
     snapshot: Option<Snapshot>,
     form: Option<Form>,
+    editor: Option<Editor>,
+    selected_month: String,
     pending: Option<Pending>,
     error: Option<String>,
 }
@@ -81,8 +86,14 @@ impl Brokerages {
     }
 
     pub fn show(&mut self, ui: &mut Ui, store: &Store) {
+        if let (Some(editor), Some(data)) = (&mut self.editor, &mut self.snapshot) {
+            if editor.show(ui, store, data) {
+                self.editor = None;
+            }
+            return;
+        }
         ui.label(RichText::new("Brokerages").size(26.0));
-        ui.label("Connect read-only accounts to Net Worth. Refresh here on demand. No trading.");
+        ui.label("Connect read-only accounts or add monthly statements to Net Worth.");
         ui.add_space(8.0);
         if let Some(pending) = &mut self.pending {
             style::card().show(ui, |ui| {
@@ -147,6 +158,16 @@ impl Brokerages {
                     });
                 });
             }
+            if self.form.is_none() {
+                style::card().show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    match reports::endowus_card(ui, store, &data.reports, &mut self.selected_month)
+                    {
+                        Ok(editor) => self.editor = editor,
+                        Err(error) => self.error = Some(error.to_string()),
+                    }
+                });
+            }
         });
         if let Some((name, action)) = request {
             self.start(ui.ctx().clone(), name, action);
@@ -162,6 +183,7 @@ fn card(
     form: &mut Option<Form>,
 ) -> Option<Action> {
     ui.horizontal(|ui| {
+        reports::logo(ui, provider.id);
         ui.heading(provider.name);
         ui.weak(if account.is_some() {
             "Connected"
@@ -416,4 +438,39 @@ fn setup_login_and_connected_cards_fit_at_minimum_size() {
             "Connect",
         ],
     );
+    let mut page = Brokerages::default();
+    render(
+        &mut page,
+        &["Connect", "Endowus", "Upload PDF", "Find your statements"],
+    );
+    for id in ["saxo", "endowus"] {
+        let key = egui::Id::unique(("broker-logo", id));
+        assert!(
+            ctx.data(|data| data.get_temp::<egui::TextureHandle>(key))
+                .is_some()
+        );
+    }
+    let reports = &mut page.snapshot.as_mut().unwrap().reports;
+    reports.months = vec!["2023-09".into(), "2023-07".into()];
+    reports.status = "September 2023 uploaded".into();
+    reports.missing = vec!["2023-08".into()];
+    reports.endowus = Some(open_cfo_core::reports::Report {
+        month: "2023-09".into(),
+        total: 12_345,
+        value: Some(12_345),
+        ..Default::default()
+    });
+    render(
+        &mut page,
+        &[
+            "SGD 123.45",
+            "History",
+            "September 2023",
+            "View",
+            "Remove…",
+            "Missing months (1)",
+            "August 2023",
+        ],
+    );
+    assert_eq!(page.selected_month, "2023-09");
 }

@@ -42,7 +42,7 @@ fn parse_document(data: &[u8], filename: &str, month: Option<&str>) -> Result<Pa
     Ok(result)
 }
 
-fn read_text(data: &[u8], first_only: bool) -> Result<String> {
+pub(crate) fn read_text(data: &[u8], first_only: bool) -> Result<String> {
     if data.len() > 100_000_000 {
         return Err(Error::Invalid("Choose a PDF up to 100 MB."));
     }
@@ -79,22 +79,13 @@ mod tests {
     use super::*;
     use pdf_extract::{Stream, dictionary};
 
-    #[test]
-    fn import_searchable_statement() {
+    fn searchable_pdf(contents: &[u8]) -> Vec<u8> {
         let mut doc = Document::new();
         let pages = doc.new_object_id();
         let font = doc.add_object(dictionary! {
             "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
         });
-        let contents = doc.add_object(Stream::new(
-            dictionary! {},
-            b"BT /F1 12 Tf 40 750 Td
-            (DBS Savings Account Statement SGD) Tj 0 -22 Td
-            (Period: 01/01/2026 to 31/01/2026) Tj 0 -22 Td
-            (01/01/2026 Salary +1500.00) Tj 0 -22 Td
-            (03/01/2026 Cafe -25.10) Tj ET"
-                .to_vec(),
-        ));
+        let contents = doc.add_object(Stream::new(dictionary! {}, contents.to_vec()));
         let page = doc.add_object(dictionary! {
             "Type" => "Page", "Parent" => pages, "Contents" => contents,
             "MediaBox" => vec![0.into(), 0.into(), 600.into(), 800.into()],
@@ -111,6 +102,50 @@ mod tests {
         doc.trailer.set("Root", root);
         let mut bytes = Vec::new();
         doc.save_to(&mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn investment_pdfs_use_their_own_local_review_path() {
+        use crate::reports::{self, Kind};
+        let bytes = searchable_pdf(
+            b"BT /F1 12 Tf 40 750 Td
+            (Endowus Statement period: 01/11/2025 - 30/11/2025) Tj 0 -22 Td
+            (Fund name Funding source Latest value) Tj 0 -22 Td
+            (Global Equity CPF SGD 2,000.00) Tj 0 -22 Td
+            (Bond Fund SRS SGD 500.00) Tj ET",
+        );
+        let report = reports::parse_pdf(Kind::Endowus, &bytes, "investments.pdf").unwrap();
+        assert_eq!(report.month, "2025-11");
+        assert_eq!(report.total, 250000);
+        assert_eq!(report.rows.len(), 2);
+        let cpf = searchable_pdf(
+            b"BT /F1 12 Tf 40 750 Td
+            (CPF Balances as of 30 November 2025) Tj 0 -22 Td
+            (Ordinary Account 100.00) Tj 0 -22 Td
+            (Special Account 300.00) Tj 0 -22 Td
+            (MediSave Account 250.00) Tj ET",
+        );
+        let balances = reports::parse_pdf(Kind::Cpf, &cpf, "cpf.pdf").unwrap();
+        assert_eq!(balances.total, 65000);
+        let store = crate::Store::open(":memory:").unwrap();
+        store.save_report(&report, &bytes).unwrap();
+        let state = store.save_report(&balances, &cpf).unwrap();
+        assert_eq!(state.total, 315000);
+        assert_eq!(store.report_pdf(Kind::Cpf, "2025-11").unwrap(), cpf);
+        assert!(store.all().unwrap().is_empty());
+        assert!(reports::parse_pdf(Kind::Endowus, b"invalid", "bad.pdf").is_err());
+    }
+
+    #[test]
+    fn import_searchable_statement() {
+        let bytes = searchable_pdf(
+            b"BT /F1 12 Tf 40 750 Td
+            (DBS Savings Account Statement SGD) Tj 0 -22 Td
+            (Period: 01/01/2026 to 31/01/2026) Tj 0 -22 Td
+            (01/01/2026 Salary +1500.00) Tj 0 -22 Td
+            (03/01/2026 Cafe -25.10) Tj ET",
+        );
         let preview = preview_pdf(&bytes, "test.pdf", || false).unwrap();
         assert_eq!(preview.month, "2026-01");
         assert_eq!(preview.bank, "DBS");

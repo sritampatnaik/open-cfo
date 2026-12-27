@@ -34,6 +34,15 @@ impl Store {
                  connection TEXT NOT NULL,
                  data BLOB NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS investment_reports (
+                 kind TEXT NOT NULL,
+                 month TEXT NOT NULL,
+                 filename TEXT NOT NULL,
+                 digest TEXT UNIQUE,
+                 balances BLOB NOT NULL,
+                 document BLOB,
+                 PRIMARY KEY (kind, month)
+             );
              CREATE TABLE IF NOT EXISTS statements (
                  digest BLOB NOT NULL PRIMARY KEY,
                  ledger BLOB NOT NULL,

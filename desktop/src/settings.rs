@@ -75,7 +75,7 @@ impl Settings {
                 });
             });
             ui.add_space(8.0);
-            ui.label("When enabled, each new PDF import automatically sends masked statement text to OpenAI for extraction and categorization. You won’t be asked again.");
+            ui.label("When enabled, selecting PDFs sends only month clues to OpenAI. After you choose Next, the app sends masked text from checked PDFs to OpenAI to extract and categorize transactions.");
             ui.add_space(8.0);
             style::card().show(ui, |ui| {
                 let configured = self.mode != Mode::Off;

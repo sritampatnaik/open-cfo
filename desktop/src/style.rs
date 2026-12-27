@@ -2,7 +2,7 @@ use eframe::egui::{
     self, Align, Button, Color32, ComboBox, FontId, Frame, Margin, RichText, Sense, Shape, Stroke,
     TextStyle, Ui, Vec2, vec2,
 };
-use open_cfo_core::Category;
+use open_cfo_core::{Category, month_bounds};
 
 pub const PAPER: Color32 = Color32::WHITE;
 const SIDEBAR: Color32 = Color32::from_rgb(251, 252, 253);
@@ -134,17 +134,11 @@ pub fn nav(ui: &mut Ui, title: &str, active: bool) -> bool {
 }
 
 pub fn category_nav(ui: &mut Ui, category: Category, active: bool) -> bool {
-    let button = Button::selectable(active, format!("      {category}"))
+    let button = Button::selectable(active, (category_icon(category), category.to_string()))
         .right_text(())
         .corner_radius(8)
         .min_size(vec2(ui.available_width(), 31.0));
-    let response = ui.add(button);
-    ui.painter().circle_filled(
-        response.rect.left_center() + vec2(13.0, 0.0),
-        4.0,
-        color(category),
-    );
-    response.clicked()
+    ui.add(button).clicked()
 }
 
 pub fn count(ui: &mut Ui, count: usize) {
@@ -185,25 +179,141 @@ pub fn color(category: Category) -> Color32 {
     }
 }
 
-pub fn category_picker(ui: &mut Ui, category: &mut Category) {
-    category_menu(ui, category, category.to_string(), 142.0);
+// Use the same small line drawings on all platforms, including those without
+// emoji fonts. A paint atom reserves its own space beside the accessible label.
+pub fn category_icon(category: Category) -> egui::Atom<'static> {
+    egui::Atom::paint(Vec2::splat(16.0), move |ui, args| {
+        let painter = ui.painter();
+        let ink = color(category).lerp_to_gamma(INK, 0.32);
+        let stroke = Stroke::new(1.5, ink);
+        let point = |x: i8, y: i8| args.rect.min + vec2(x as f32, y as f32);
+        let path = |points: &[(i8, i8)]| {
+            painter.add(Shape::line(
+                points.iter().map(|&(x, y)| point(x, y)).collect(),
+                stroke,
+            ));
+        };
+        match category {
+            Category::Dining => {
+                path(&[(2, 1), (2, 6), (7, 6), (7, 1)]);
+                path(&[(4, 1), (4, 15)]);
+                path(&[(13, 15), (13, 1), (11, 3), (10, 8), (13, 8)]);
+            }
+            Category::Groceries => {
+                path(&[(1, 2), (3, 2), (5, 10), (13, 10), (15, 5), (4, 5)]);
+                for x in [6, 12] {
+                    painter.circle_filled(point(x, 13), 1.3, ink);
+                }
+            }
+            Category::Shopping => {
+                path(&[(3, 5), (13, 5), (14, 14), (2, 14), (3, 5)]);
+                path(&[(6, 7), (6, 3), (7, 2), (9, 2), (10, 3), (10, 7)]);
+            }
+            Category::Transport => {
+                path(&[
+                    (2, 7),
+                    (4, 3),
+                    (12, 3),
+                    (14, 7),
+                    (14, 12),
+                    (2, 12),
+                    (2, 7),
+                    (14, 7),
+                ]);
+                for x in [4, 12] {
+                    painter.circle_filled(point(x, 10), 1.0, ink);
+                    path(&[(x, 12), (x, 14)]);
+                }
+            }
+            Category::Travel => {
+                path(&[
+                    (1, 8),
+                    (7, 6),
+                    (8, 1),
+                    (9, 6),
+                    (15, 8),
+                    (15, 9),
+                    (9, 9),
+                    (9, 12),
+                    (11, 14),
+                    (5, 14),
+                    (7, 12),
+                    (7, 9),
+                    (1, 9),
+                    (1, 8),
+                ]);
+            }
+            Category::Housing => {
+                path(&[(1, 7), (8, 1), (15, 7)]);
+                path(&[
+                    (3, 6),
+                    (3, 14),
+                    (6, 14),
+                    (6, 9),
+                    (10, 9),
+                    (10, 14),
+                    (13, 14),
+                    (13, 6),
+                ]);
+            }
+            Category::Bills => {
+                path(&[
+                    (3, 14),
+                    (3, 2),
+                    (13, 2),
+                    (13, 14),
+                    (10, 12),
+                    (8, 14),
+                    (6, 12),
+                    (3, 14),
+                ]);
+                path(&[(6, 5), (10, 5)]);
+                path(&[(6, 8), (9, 8)]);
+            }
+            Category::Subscriptions => {
+                path(&[(2, 7), (2, 4), (14, 4), (11, 1)]);
+                path(&[(14, 9), (14, 12), (2, 12), (5, 15)]);
+            }
+            Category::Health => {
+                painter.circle_stroke(point(8, 8), 6.5, stroke);
+                path(&[(5, 8), (11, 8)]);
+                path(&[(8, 5), (8, 11)]);
+            }
+            Category::Entertainment => {
+                painter.circle_stroke(point(8, 8), 6.5, stroke);
+                painter.add(Shape::convex_polygon(
+                    vec![point(6, 4), point(12, 8), point(6, 12)],
+                    ink,
+                    Stroke::NONE,
+                ));
+            }
+            Category::Income => {
+                path(&[(8, 1), (8, 10)]);
+                path(&[(4, 6), (8, 10), (12, 6)]);
+                path(&[(2, 10), (2, 14), (14, 14), (14, 10)]);
+            }
+            Category::Transfer => {
+                path(&[(1, 5), (14, 5), (10, 1)]);
+                path(&[(15, 11), (2, 11), (6, 15)]);
+            }
+            Category::Other => {
+                for x in [3, 8, 13] {
+                    painter.circle_filled(point(x, 8), 1.5, ink);
+                }
+            }
+        }
+    })
 }
 
-fn category_menu(
-    ui: &mut Ui,
-    category: &mut Category,
-    label: String,
-    width: f32,
-) -> egui::Response {
+pub fn category_picker(ui: &mut Ui, category: &mut Category) {
     ComboBox::from_id_salt("category")
-        .selected_text(label)
-        .width(width)
+        .selected_text((category_icon(*category), category.to_string()))
+        .width(164.0)
         .show_ui(ui, |ui| {
             for value in Category::ALL {
-                ui.selectable_value(category, value, value.to_string());
+                ui.selectable_value(category, value, (category_icon(value), value.to_string()));
             }
-        })
-        .response
+        });
 }
 
 pub fn category_chip(ui: &mut Ui, category: &mut Category) {
@@ -220,12 +330,7 @@ pub fn category_chip(ui: &mut Ui, category: &mut Category) {
             state.bg_fill = SELECTION;
         }
         widgets.inactive.bg_stroke = Stroke::NONE;
-        let response = category_menu(ui, category, format!("    {category}"), 164.0);
-        ui.painter().circle_filled(
-            response.rect.left_center() + vec2(12.0, 0.0),
-            4.0,
-            color(*category),
-        );
+        category_picker(ui, category);
     });
 }
 
@@ -246,27 +351,115 @@ pub fn money(cents: i128, currency: &str) -> String {
     format!("{sign}{currency} {whole}.{:02}", value % 100)
 }
 
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
 pub fn month_label(month: &str) -> String {
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
     if let Some((year, number)) = month.split_once('-')
         && let Ok(index @ 1..=12) = number.parse::<usize>()
     {
         return format!("{} {year}", MONTHS[index - 1]);
     }
     month.to_owned()
+}
+
+#[derive(Default, Clone, Copy, PartialEq)]
+pub struct MonthChoice {
+    month: Option<usize>,
+    year: Option<u16>,
+}
+
+impl MonthChoice {
+    pub fn new(value: &str) -> Self {
+        if month_bounds(value).is_ok()
+            && let Some((year, month)) = value.split_once('-')
+        {
+            return Self {
+                year: year.parse().ok(),
+                month: month.parse().ok(),
+            };
+        }
+        Self::default()
+    }
+
+    pub fn complete(self) -> bool {
+        self.month.is_some() && self.year.is_some()
+    }
+
+    pub fn key(self) -> Option<String> {
+        Some(format!("{:04}-{:02}", self.year?, self.month?))
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) -> bool {
+        let previous = *self;
+        ComboBox::from_id_salt("month")
+            .selected_text(self.month.map_or("Month", |m| MONTHS[m - 1]))
+            .width(130.0)
+            .show_ui(ui, |ui| {
+                for (index, name) in MONTHS.iter().enumerate() {
+                    ui.selectable_value(&mut self.month, Some(index + 1), *name);
+                }
+            });
+        let opening = !ComboBox::is_open(ui.ctx(), ui.make_persistent_id("year"));
+        ComboBox::from_id_salt("year")
+            .selected_text(
+                self.year
+                    .map_or_else(|| "Year".to_owned(), |y| y.to_string()),
+            )
+            .width(84.0)
+            .show_ui(ui, |ui| {
+                // Center an unassigned picker's scroll position near the present,
+                // without silently assigning a year to the document.
+                let center = self.year.unwrap_or_else(|| {
+                    let elapsed = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+                    1970 + (elapsed.as_secs() / 31_556_952) as u16
+                });
+                for year in (1900..=2199).rev() {
+                    let row = ui.selectable_value(&mut self.year, Some(year), year.to_string());
+                    if opening && year == center {
+                        row.scroll_to_me_animation(
+                            Some(Align::Center),
+                            egui::style::ScrollAnimation::none(),
+                        );
+                    }
+                }
+            });
+        *self != previous
+    }
+}
+
+#[test]
+fn category_pickers_show_the_icon_and_full_label_for_every_category() {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    for mut category in Category::ALL {
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            ui.horizontal(|ui| category_picker(ui, &mut category));
+        });
+        output.textures_delta.clear();
+        assert!(output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, Shape::Text(text) if text.galley.text() == category.to_string())
+        }), "{category}");
+        assert!(
+            output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, Shape::Path(p) if !p.stroke.is_empty())
+                    || matches!(&shape.shape, Shape::Circle(_))
+            }),
+            "Missing icon for {category}"
+        );
+    }
 }
 
 #[test]

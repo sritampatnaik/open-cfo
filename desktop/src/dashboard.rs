@@ -195,7 +195,7 @@ impl Dashboard {
                                 .size(32.0),
                         );
                         ui.label("Choose one or more bank or credit card PDFs.");
-                        ui.weak("Review each transaction before saving it on this device.");
+                        ui.weak("Confirm the months, then review transactions before saving on this device.");
                         ui.add_space(12.0);
                         if ui.add(style::primary("+  Import PDFs")).clicked() {
                             action = Action::Import;
@@ -252,9 +252,15 @@ impl Dashboard {
             let matches: Vec<_> = sources
                 .filter(|(_, s)| {
                     query.is_empty()
-                        || [&s.bank, &s.filename, &s.start, &s.end, &s.kind.to_string()]
-                            .iter()
-                            .any(|v| v.to_lowercase().contains(&query))
+                        || [
+                            s.bank.as_str(),
+                            &s.filename,
+                            s.month(),
+                            &month_label(s.month()),
+                            &s.kind.to_string(),
+                        ]
+                        .iter()
+                        .any(|v| v.to_lowercase().contains(&query))
                 })
                 .collect();
             self.list_title(ui, matches.len());
@@ -345,7 +351,9 @@ impl Dashboard {
             ui.heading(self.page.title());
             style::count(ui, count);
             if let Some(category) = self.category
-                && ui.button(format!("{category}  ×")).clicked()
+                && ui
+                    .button((style::category_icon(category), format!("{category}  ×")))
+                    .clicked()
             {
                 self.category = None;
             }
@@ -437,9 +445,8 @@ fn statement_list(ui: &mut Ui, sources: &[(usize, &Statement)], action: &mut Act
                     });
                 });
                 ui.weak(format!(
-                    "{} – {}    ·    {} transactions    ·    {}",
-                    s.start,
-                    s.end,
+                    "{}    ·    {} transactions    ·    {}",
+                    month_label(s.month()),
                     s.entries.len(),
                     s.filename
                 ));

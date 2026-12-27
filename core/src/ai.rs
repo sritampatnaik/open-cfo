@@ -1,4 +1,4 @@
-//! Statement processing network boundary. Neither call has access to a PDF, path or ledger.
+//! Statement processing network boundary. No call has access to a PDF, path or ledger.
 use crate::{Category, Entry, Error, ParseResult, Result, parse_cents, parser};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -61,12 +61,54 @@ impl ParseResult {
     }
 }
 
-fn analyze(text: &str, key: &str) -> Result<Vec<Entry>> {
-    let key = key.trim();
-    if key.is_empty() || !key.bytes().all(|c| c.is_ascii_graphic()) {
-        return Err(Error::Invalid("Enter a valid OpenAI API key."));
+pub(crate) fn choose_month(cues: &[parser::MonthCue]) -> Result<String> {
+    let key = settings::load()?;
+    month_decision(cues, client(&key, 10)?)
+}
+
+pub(crate) fn month_decision(
+    cues: &[parser::MonthCue],
+    send: impl FnOnce(&'static str, Value) -> Result<Value>,
+) -> Result<String> {
+    let candidates = cues
+        .iter()
+        .flat_map(|cue| &cue.months)
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut choices: Vec<_> = candidates
+        .iter()
+        .map(|month| json!({"value": month}))
+        .collect();
+    choices.push(json!({"value":"unknown"}));
+    let body = json!({
+        "model": "gpt-6-luna",
+        "input": [{"role":"user","content":[{"type":"input_json","data":{"header_dates":cues}}]}],
+        "questions": [{
+            "type":"choice", "name":"filing_month", "choices":choices,
+            "instructions":"Choose the statement closing month. Dates within each label are in printed order. Prefer the end of the billing period, then a closing or statement month. Choose unknown if unclear."
+        }],
+        "prompt_cache_options": {"mode":"explicit"}
+    });
+    let response = send(DECISIONS, body)?;
+    let answers = response["answers"].as_array().ok_or(INVALID)?;
+    let [answer] = answers.as_slice() else {
+        return Err(INVALID);
+    };
+    let month = answer["choice"].as_str().ok_or(INVALID)?;
+    if answer["type"] != "choice"
+        || answer["name"] != "filing_month"
+        || !answer["confidence"]
+            .as_f64()
+            .is_some_and(|v| (REVIEW_THRESHOLD..=1.0).contains(&v))
+        || !candidates.iter().any(|candidate| *candidate == month)
+    {
+        return Err(INVALID);
     }
-    if text.contains(key) {
+    Ok(month.into())
+}
+
+fn analyze(text: &str, key: &str) -> Result<Vec<Entry>> {
+    let send = client(key, 120)?;
+    if text.contains(key.trim()) {
         return Err(Error::Invalid(
             "An API key was detected in the statement. Nothing was sent.",
         ));
@@ -84,13 +126,21 @@ fn analyze(text: &str, key: &str) -> Result<Vec<Entry>> {
             "Text contains hidden controls. Nothing was sent.",
         ));
     }
+    run(text, send)
+}
+
+fn client(key: &str, timeout: u64) -> Result<impl Fn(&'static str, Value) -> Result<Value> + '_> {
+    let key = key.trim();
+    if key.is_empty() || !key.bytes().all(|c| c.is_ascii_graphic()) {
+        return Err(Error::Invalid("Enter a valid OpenAI API key."));
+    }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
         .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(120)))
+        .timeout_global(Some(Duration::from_secs(timeout)))
         .build()
         .into();
-    run(text, |endpoint, body| {
+    Ok(move |endpoint: &'static str, body| {
         // Never display or log transport details, error bodies or request headers.
         let mut response = agent
             .post(endpoint)

@@ -54,6 +54,13 @@ public struct Statement: Codable, Identifiable, Sendable, Equatable {
     public var entries: [Entry]
     public var month: String { String(end.prefix(7)) }
 
+    public mutating func assignMonth(_ month: String) throws {
+        let bounds: [String] = try RustCore.call("monthBounds", month)
+        guard bounds.count == 2 else { throw CoreError(errorDescription: "Choose a valid statement month.") }
+        start = bounds[0]
+        end = bounds[1]
+    }
+
     public var validationError: String? {
         do { return try RustCore.call("validate", self) }
         catch { return error.localizedDescription }
@@ -69,13 +76,30 @@ public struct ParseResult: Decodable, Sendable {
     public var warnings: [String]
 }
 
+public struct MonthHint: Decodable, Sendable {
+    public let month: String
+    public let source: String
+    public let bank: String
+}
+
 public enum StatementParser {
-    public static func parse(text: String, filename: String, id: String, automatic: Bool = false) throws -> ParseResult {
+    public static func detectMonth(text: String, filename: String, automatic: Bool = false) throws -> MonthHint {
+        struct Input: Encodable {
+            let text, filename: String
+            let automatic: Bool
+        }
+        return try RustCore.call("detectMonth", Input(text: text, filename: filename, automatic: automatic))
+    }
+
+    public static func parse(text: String, filename: String, id: String, automatic: Bool = false,
+                             month: String? = nil) throws -> ParseResult {
         struct Input: Encodable {
             let text, filename, id: String
             let automatic: Bool
+            let month: String?
         }
-        return try RustCore.call("parse", Input(text: text, filename: filename, id: id, automatic: automatic))
+        return try RustCore.call("parse", Input(text: text, filename: filename, id: id,
+                                                automatic: automatic, month: month))
     }
 }
 

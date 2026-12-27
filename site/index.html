@@ -31,7 +31,7 @@
         <p>Turn bank and card PDFs into a monthly view of your spending. Track net worth across stocks, savings and debt.</p>
         <div class="actions">
           <a class="button" id="hero-download" href="#download">Download Open CFO</a>
-          <a href="workspace.mp4?v=4" id="demo">
+          <a href="workspace.mp4?v=5" id="demo">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
               <path d="M10 8v8l6-4z" fill="currentColor"/>
@@ -43,27 +43,29 @@
     </section>
     <dialog aria-label="Open CFO on Mac">
       <form method="dialog"><button aria-label="Close demo">×</button></form>
-      <video preload="none" src="workspace.mp4?v=4" poster="overview.webp" controls muted playsinline aria-label="Follow a dining purchase back to its statement, check net worth and find OpenAI and Saxo setup in Settings."></video>
+      <video preload="none" src="workspace.mp4?v=5" poster="import.webp" controls muted playsinline aria-label="Confirm statement months, review transactions and categories, then see November cash flow, Net Worth and OpenAI Settings."></video>
     </dialog>
     <section id="tour" aria-label="Inside Open CFO" class="wrap">
       <div class="screens" id="preview">
-        <img src="overview.webp" width="1120" height="698" alt="November cash flow, spending by category and recent transactions in Open CFO for Mac">
-        <img src="transaction.webp" width="1120" height="698" hidden alt="Dining transactions with a selected purchase linked to its OCBC statement">
-        <img src="statement.webp" width="1120" height="698" hidden alt="November PDF statements from OCBC, UOB and DBS">
-        <img src="net-worth.webp?v=4" width="1120" height="698" hidden alt="Net Worth showing stocks, brokerages, savings and debt in Singapore dollars and a manual USD exchange rate">
-        <img src="settings.webp?v=4" width="1120" height="698" hidden alt="Settings at the bottom of the sidebar and the OpenAI imports window with an empty API key field and Save &amp; enable button">
-        <img src="brokerages.webp" width="1120" height="698" hidden alt="Brokerages in Settings showing Saxo’s read-only Connect button and setup guide">
+        <img src="overview.webp?v=5" width="1120" height="698" alt="November cash flow, spending by category and recent transactions in Open CFO for Mac">
+        <img src="import.webp" width="1120" height="698" hidden alt="Month picker for the third PDF in a batch, with November already detected for DBS and OCBC">
+        <img src="transaction.webp?v=5" width="1120" height="698" hidden alt="Dining transactions with a selected restaurant purchase linked to its OCBC statement">
+        <img src="statement.webp?v=5" width="1120" height="698" hidden alt="PDFs from UOB, OCBC and DBS filed under November">
+        <img src="net-worth.webp?v=5" width="1120" height="698" hidden alt="Net Worth showing stocks, brokerages, savings and debt in Singapore dollars and a manual USD exchange rate">
+        <img src="settings.webp?v=5" width="1120" height="698" hidden alt="Settings at the bottom of the sidebar and the OpenAI imports window with an empty API key field and Save &amp; enable button">
+        <img src="brokerages.webp?v=5" width="1120" height="698" hidden alt="Brokerages in Settings showing Saxo’s read-only Connect button and setup guide">
       </div>
       <div class="switch" role="group" aria-label="Mac app screenshots" hidden>
         <button aria-pressed="true" aria-controls="preview">Overview</button>
+        <button aria-pressed="false" aria-controls="preview" data-caption="Confirm a month for each PDF before extracting transactions.">Import</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Filter by category and trace a purchase back to its original statement.">Transactions</button>
-        <button aria-pressed="false" aria-controls="preview" data-caption="Find your bank and card PDFs by the month each statement ends.">Statements</button>
+        <button aria-pressed="false" aria-controls="preview" data-caption="Find bank and card PDFs by the month you chose at import.">Statements</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Add stocks and savings, subtract debt and see the total in your preferred currency.">Net Worth</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Open Settings at the bottom left to save your OpenAI key once, pause AI processing or remove the key.">Settings</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Connect a personal Saxo account in Settings → Brokerages to bring a read-only snapshot into Net Worth.">Brokerages</button>
       </div>
       <p aria-live="polite">Compare income and expenses, then see where your money went.</p>
-      <a class="full-size" href="overview.webp" target="_blank" rel="noopener">View full size <span aria-hidden="true">↗</span></a>
+      <a class="full-size" href="overview.webp?v=5" target="_blank" rel="noopener">View full size <span aria-hidden="true">↗</span></a>
     </section>
     <div class="information">
       <section class="privacy" id="privacy">
@@ -81,15 +83,15 @@
         <div>
           <details>
             <summary>Which statements can I import?</summary>
-            <p>Start with unlocked bank or credit card PDFs with selectable text. You can choose several at once. The native Mac app can also read scanned pages using on-device text recognition.</p>
+            <p>Choose one or more unlocked bank or credit card PDFs with selectable text. Check the suggested month for each file, then click Next to extract transactions. The native Mac app can also read scans on device.</p>
           </details>
           <details>
             <summary>Where do I add my OpenAI key?</summary>
-            <p>Open <a href="settings.webp?v=4" target="_blank" rel="noopener">Settings at the bottom of the sidebar</a> (⌘, on Mac). In OpenAI, enter your API key and choose Save &amp; enable. New imports run automatically. Pause OpenAI there before selecting any PDFs you want to process entirely offline.</p>
+            <p>Open <a href="settings.webp?v=5" target="_blank" rel="noopener">Settings at the bottom of the sidebar</a> (⌘, on Mac). In OpenAI, enter your API key and choose Save &amp; enable. Pause OpenAI there before selecting any PDFs you want to process entirely offline.</p>
           </details>
           <details>
             <summary>What does OpenAI receive?</summary>
-            <p>After you choose Save &amp; enable, selecting new PDFs automatically sends masked statement text to OpenAI, then transaction descriptions for categorization. This can include dates, amounts, balances, merchants and personal details the masking misses. Your system credential manager stores your key. Remove it anytime in Settings.</p>
+            <p>With OpenAI enabled, the first pass sends only possible months and years with labels like “closing date.” Only after you click Next does OpenAI receive masked statement text for the selected PDFs, then transaction descriptions for categorization. This can include dates, amounts, balances, merchants and personal details the masking misses. Your system credential manager stores your key. Remove it anytime in Settings.</p>
           </details>
           <details>
             <summary>What if a transaction looks wrong?</summary>

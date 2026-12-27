@@ -1,15 +1,8 @@
+use crate::import::{Batch, filename, read_pdf};
 use crate::style::{self, ERROR};
 use eframe::egui::{self, CentralPanel, ComboBox, Label, RichText, ScrollArea, TextEdit, Ui};
-use open_cfo_core::{
-    AccountKind, Entry, Error, ParseResult, Statement, Store, digest, parse_cents, parse_pdf,
-};
-use std::collections::HashSet;
-use std::fs::File;
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::thread;
+use open_cfo_core::{AccountKind, Entry, ParseResult, Statement, Store, month_bounds, parse_cents};
+use std::path::PathBuf;
 
 pub enum Decision {
     None,
@@ -20,6 +13,7 @@ pub enum Decision {
 
 struct Draft {
     statement: Statement,
+    month: style::MonthChoice,
     // Keep incomplete keystrokes, e.g. "-" or "9.", separate from the validated amount.
     amounts: Vec<String>,
     warnings: Vec<String>,
@@ -36,6 +30,7 @@ impl Draft {
             .map(|e| style::decimal(e.cents.into()))
             .collect();
         Self {
+            month: style::MonthChoice::new(statement.month()),
             statement,
             amounts,
             warnings,
@@ -80,14 +75,11 @@ impl Item {
 pub struct Review {
     items: Vec<Item>,
     selected: usize,
-    results: Option<Receiver<open_cfo_core::Result<ParseResult>>>,
-    processed: usize,
+    results: Option<Batch<ParseResult>>,
     editing: Option<usize>,
     reveal_row: Option<usize>,
     confirm_remove: bool,
     automatic: bool,
-    // Dropping the import screen cancels any files still being read or queued.
-    _lifetime: Arc<()>,
 }
 
 impl Review {
@@ -105,90 +97,51 @@ impl Review {
             items: vec![item],
             selected: 0,
             results: None,
-            processed: 1,
             editing: Some(index),
             reveal_row: row,
             confirm_remove: false,
             automatic: false,
-            _lifetime: Arc::new(()),
         }
     }
 
-    pub fn scan(
-        paths: Vec<PathBuf>,
-        known: &[Statement],
-        automatic: bool,
-        ctx: egui::Context,
-    ) -> std::io::Result<Self> {
-        let mut seen: HashSet<_> = known.iter().map(|s| s.id.clone()).collect();
+    pub fn import(paths: Vec<PathBuf>, reader: Batch<ParseResult>, automatic: bool) -> Self {
         let items = paths
-            .iter()
+            .into_iter()
             .map(|path| Item {
-                path: path.clone(),
+                path,
                 status: Status::Waiting,
             })
             .collect();
-        let (tx, rx) = mpsc::channel();
-        let lifetime = Arc::new(());
-        let active = Arc::downgrade(&lifetime);
-        thread::Builder::new()
-            .name("statement-reader".into())
-            .spawn(move || {
-                for path in paths {
-                    if active.upgrade().is_none() {
-                        break;
-                    }
-                    let result = read_pdf(&path).and_then(|bytes| {
-                        if seen.contains(&digest(&bytes)) {
-                            return Err(Error::Invalid(
-                                "This PDF is already in your library or batch.",
-                            ));
-                        }
-                        let result = parse_pdf(&bytes, &filename(&path))?;
-                        seen.insert(result.statement.id.clone());
-                        Ok(result.with_openai(automatic && active.upgrade().is_some()))
-                    });
-                    if tx.send(result).is_err() {
-                        break; // Review was cancelled.
-                    }
-                    ctx.request_repaint();
-                }
-            })?;
-        Ok(Self {
+        Self {
             items,
             selected: 0,
-            results: Some(rx),
-            processed: 0,
+            results: Some(reader),
             editing: None,
             reveal_row: None,
             confirm_remove: false,
             automatic,
-            _lifetime: lifetime,
-        })
+        }
     }
 
     fn poll(&mut self, known: &[Statement]) {
-        let Some(results) = &self.results else { return };
-        while self.processed < self.items.len() {
-            let status = match results.try_recv() {
-                Ok(Ok(parsed)) => {
+        let Some(results) = &mut self.results else {
+            return;
+        };
+        while let Some((i, result)) = results.poll() {
+            let status = match result {
+                Ok(parsed) => {
                     let mut draft = Draft::new(parsed.statement, parsed.warnings);
-                    let previous = self.items[..self.processed]
-                        .iter()
-                        .filter_map(Item::pending);
+                    let previous = self.items[..i].iter().filter_map(Item::pending);
                     draft.check_duplicate(known.iter().chain(previous));
                     Status::Ready(Box::new(draft))
                 }
-                Ok(Err(error)) => Status::Failed(error.to_string()),
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => {
-                    Status::Failed("The PDF reader stopped unexpectedly.".into())
-                }
+                Err(error) => Status::Failed(error.to_string()),
             };
-            self.items[self.processed].status = status;
-            self.processed += 1;
+            self.items[i].status = status;
         }
-        self.results = None;
+        if results.done() {
+            self.results = None;
+        }
     }
 
     pub fn show(&mut self, ui: &mut Ui, known: &[Statement]) -> Decision {
@@ -196,7 +149,14 @@ impl Review {
         if self.editing.is_none() {
             style::sidebar(ui, |ui| {
                 style::caption(ui, "Import queue");
-                ui.weak(format!("{} of {} read", self.processed, self.items.len()));
+                let total = self.items.len();
+                let read = self.results.as_ref().map_or(total, Batch::processed);
+                ui.horizontal(|ui| {
+                    ui.weak(format!("{read} of {total} read"));
+                    if read < total {
+                        ui.spinner();
+                    }
+                });
                 ui.add_space(10.0);
                 ScrollArea::vertical().show(ui, |ui| {
                     for (i, item) in self.items.iter_mut().enumerate() {
@@ -264,7 +224,7 @@ impl Review {
                     if self.editing.is_some() {
                         "Edit statement"
                     } else {
-                        "Review statement"
+                        "Review statement   /   Step 2 of 2"
                     },
                 );
                 let name = filename(&item.path);
@@ -398,22 +358,6 @@ impl Review {
     }
 }
 
-fn filename(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || "Statement".into(),
-        |name| name.to_string_lossy().into_owned(),
-    )
-}
-
-fn read_pdf(path: &Path) -> open_cfo_core::Result<Vec<u8>> {
-    let mut data = Vec::new();
-    File::open(path)?.take(100_000_001).read_to_end(&mut data)?;
-    if data.len() > 100_000_000 {
-        return Err(Error::Invalid("Choose a PDF up to 100 MB."));
-    }
-    Ok(data)
-}
-
 impl Draft {
     fn editor(&mut self, ui: &mut Ui, reveal_row: Option<usize>) {
         let s = &mut self.statement;
@@ -441,9 +385,13 @@ impl Draft {
             s.currency.make_ascii_uppercase();
         });
         ui.horizontal(|ui| {
-            field(ui, "From", &mut s.start, 125.0);
-            field(ui, "Through", &mut s.end, 125.0);
-            ui.weak("YYYY-MM-DD");
+            ui.weak("Statement month");
+            if self.month.show(ui)
+                && let Some(month) = self.month.key()
+                && let Ok(bounds) = month_bounds(&month)
+            {
+                (s.start, s.end) = bounds;
+            }
         });
         if !self.warnings.is_empty() || self.duplicate.is_some() || self.error.is_some() {
             ScrollArea::vertical()
@@ -560,6 +508,34 @@ fn field(ui: &mut Ui, title: &str, text: &mut String, width: f32) {
         ui.weak(title);
         ui.add(TextEdit::singleline(text).desired_width(width));
     });
+}
+
+#[test]
+fn saved_statement_opens_in_month_editor_without_rewriting_its_dates() {
+    let mut statement = open_cfo_core::parse("", "saved.pdf", "synthetic").statement;
+    statement.start = "2026-01-15".into();
+    statement.end = "2026-02-14".into();
+    statement
+        .entries
+        .push(Entry::new("2026-01-21".into(), "Cafe".into(), -900));
+    let mut review = Review::edit(0, &statement, None);
+    let ctx = egui::Context::default();
+    style::configure(&ctx);
+    crate::assert_minimum_ui(
+        &ctx,
+        &[
+            "Edit statement",
+            "Statement month",
+            "February",
+            "2026",
+            "2026-01-21",
+            "Save changes",
+        ],
+        |ui| {
+            assert!(matches!(review.show(ui, &[]), Decision::None));
+        },
+    );
+    assert_eq!(review.items[0].pending(), Some(&statement));
 }
 
 #[test]

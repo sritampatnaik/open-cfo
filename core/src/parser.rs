@@ -4,6 +4,10 @@ use chrono::{Datelike, NaiveDate};
 use regex::{Match, Regex};
 use std::sync::LazyLock;
 
+mod month;
+pub(crate) use month::MonthCue;
+pub use month::{MonthHint, detect_month, month_bounds};
+
 const MONTHS: [&str; 12] = [
     "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
 ];
@@ -323,6 +327,36 @@ fn masked_text(statement: &Statement, lines: &[String]) -> String {
 
 /// Returns a draft: even with a known period, inferred signs need review.
 pub fn parse(text: &str, filename: &str, id: &str) -> ParseResult {
+    parse_rows(text, filename, id, None)
+}
+
+/// Only called after a user confirms the filing month. Use that year when
+/// interpreting yearless dates, but never move explicitly dated transactions.
+pub fn parse_for_month(
+    text: &str,
+    filename: &str,
+    id: &str,
+    month: &str,
+) -> crate::Result<ParseResult> {
+    Ok(parse_rows(text, filename, id, Some(month::bounds(month)?)))
+}
+
+fn issuer(header: &str) -> (&'static str, bool) {
+    let bank = BANKS
+        .iter()
+        .find(|(_, re)| re.is_match(header))
+        .map_or("", |(name, _)| *name);
+    let month_first =
+        matches!(bank, "Bank of America" | "Chase" | "Wells Fargo") || header.contains("MM/DD");
+    (bank, month_first)
+}
+
+fn parse_rows(
+    text: &str,
+    filename: &str,
+    id: &str,
+    confirmed: Option<(NaiveDate, NaiveDate)>,
+) -> ParseResult {
     let lines = rows(text);
     // Don't mistake a payee or a card payment for the issuing bank or account type.
     let count = lines
@@ -333,14 +367,16 @@ pub fn parse(text: &str, filename: &str, id: &str) -> ParseResult {
         })
         .count();
     let header = lines[..count].join("\n").to_uppercase();
-    let bank = BANKS
-        .iter()
-        .find(|(_, re)| re.is_match(&header))
-        .map_or("", |(name, _)| *name);
-    let month_first =
-        matches!(bank, "Bank of America" | "Chase" | "Wells Fargo") || header.contains("MM/DD");
+    let (bank, month_first) = issuer(&header);
     let kind = account_kind(&header);
-    let (start, end) = period(&lines[..count], month_first);
+    let (start, end) = match (period(&lines[..count], month_first), confirmed) {
+        // Preserve real cross-month billing periods when they agree with the selection.
+        ((Some(from), Some(to)), Some((first, last))) if (first..=last).contains(&to) => {
+            (Some(from), Some(to))
+        }
+        (_, Some((first, last))) => (Some(first), Some(last)),
+        (detected, None) => detected,
+    };
     let has_balance = header.contains("BALANCE");
     let mut previous_balance = None;
     let mut entries = Vec::new();

@@ -1,18 +1,38 @@
-use crate::{Error, ParseResult, Result, digest, parse};
-use pdf_extract::{Document, PlainTextOutput, output_doc};
+use crate::{Error, MonthHint, ParseResult, Result, detect_month, digest, parse, parse_for_month};
+use pdf_extract::{Document, PlainTextOutput, output_doc, output_doc_page};
 
 const INVALID: Error = Error::Invalid("Unable to read this PDF.");
 
 /// Portable text path. The Mac client can also feed PDFKit/Vision output
 /// directly to `parse`, keeping all interpretation and classification shared.
 pub fn parse_pdf(data: &[u8], filename: &str) -> Result<ParseResult> {
-    if data.len() > 100_000_000 {
-        return Err(Error::Invalid("Choose a PDF up to 100 MB."));
-    }
-    // Some malformed font/resource tables can make the decoder panic. Reject
-    // that document without losing the rest of a batch.
-    let text = std::panic::catch_unwind(|| extract(data)).map_err(|_| INVALID)??;
-    let mut result = parse(&text, filename, &digest(data));
+    parse_document(data, filename, None)
+}
+
+/// Stage one reads only page one; it neither constructs postings nor prepares
+/// the masked transaction text used by the second pass.
+pub fn preview_pdf(
+    data: &[u8],
+    filename: &str,
+    automatic: impl FnOnce() -> bool,
+) -> Result<MonthHint> {
+    let header = read_text(data, true)?;
+    // Evaluate after local decoding so closing the queue during a slow read
+    // doesn't start a new network request.
+    Ok(detect_month(&header, filename, automatic()))
+}
+
+pub fn parse_pdf_for_month(data: &[u8], filename: &str, month: &str) -> Result<ParseResult> {
+    parse_document(data, filename, Some(month))
+}
+
+fn parse_document(data: &[u8], filename: &str, month: Option<&str>) -> Result<ParseResult> {
+    let text = read_text(data, false)?;
+    let id = digest(data);
+    let mut result = match month {
+        Some(month) => parse_for_month(&text, filename, &id, month)?,
+        None => parse(&text, filename, &id),
+    };
     if text.trim().is_empty() {
         result.warnings.insert(
             0,
@@ -22,7 +42,16 @@ pub fn parse_pdf(data: &[u8], filename: &str) -> Result<ParseResult> {
     Ok(result)
 }
 
-fn extract(data: &[u8]) -> Result<String> {
+fn read_text(data: &[u8], first_only: bool) -> Result<String> {
+    if data.len() > 100_000_000 {
+        return Err(Error::Invalid("Choose a PDF up to 100 MB."));
+    }
+    // Some malformed font/resource tables can make the decoder panic. Reject
+    // that document without losing the rest of a batch.
+    std::panic::catch_unwind(|| extract(data, first_only)).map_err(|_| INVALID)?
+}
+
+fn extract(data: &[u8], first_only: bool) -> Result<String> {
     let document = Document::load_mem(data).map_err(|_| INVALID)?;
     if document.is_encrypted() {
         return Err(Error::Invalid(
@@ -35,7 +64,13 @@ fn extract(data: &[u8]) -> Result<String> {
         _ => {}
     }
     let mut text = String::new();
-    output_doc(&document, &mut PlainTextOutput::new(&mut text)).map_err(|_| INVALID)?;
+    let mut output = PlainTextOutput::new(&mut text);
+    if first_only {
+        output_doc_page(&document, &mut output, 1)
+    } else {
+        output_doc(&document, &mut output)
+    }
+    .map_err(|_| INVALID)?;
     Ok(text)
 }
 
@@ -76,6 +111,12 @@ mod tests {
         doc.trailer.set("Root", root);
         let mut bytes = Vec::new();
         doc.save_to(&mut bytes).unwrap();
+        let preview = preview_pdf(&bytes, "test.pdf", || false).unwrap();
+        assert_eq!(preview.month, "2026-01");
+        assert_eq!(preview.bank, "DBS");
+        let confirmed = parse_pdf_for_month(&bytes, "test.pdf", "2026-02").unwrap();
+        assert_eq!(confirmed.statement.month(), "2026-02");
+        assert_eq!(confirmed.statement.entries[0].date, "2026-01-01");
         let statement = parse_pdf(&bytes, "test.pdf").unwrap().statement;
         assert_eq!(statement.validation_error(), None);
         assert_eq!(

@@ -9,11 +9,18 @@ use std::{panic::AssertUnwindSafe, ptr};
 #[derive(Deserialize)]
 #[serde(tag = "op", content = "data", rename_all = "camelCase")]
 enum Request {
+    DetectMonth {
+        text: String,
+        filename: String,
+        automatic: bool,
+    },
+    MonthBounds(String),
     Parse {
         text: String,
         filename: String,
         id: String,
         automatic: bool,
+        month: Option<String>,
     },
     OpenaiMode,
     ConfigureOpenai(crate::ai::Change),
@@ -43,12 +50,25 @@ fn json(value: impl Serialize) -> Result<Vec<u8>> {
 fn handle(store: Option<&Store>, request: Request, pdf: &[u8]) -> Result<Vec<u8>> {
     let store = || store.ok_or(Error::Invalid("Open the ledger first."));
     match request {
+        Request::DetectMonth {
+            text,
+            filename,
+            automatic,
+        } => json(crate::detect_month(&text, &filename, automatic)),
+        Request::MonthBounds(month) => json(crate::month_bounds(&month)?),
         Request::Parse {
             text,
             filename,
             id,
             automatic,
-        } => json(parse(&text, &filename, &id).with_openai(automatic)),
+            month,
+        } => {
+            let draft = match month {
+                Some(month) => crate::parse_for_month(&text, &filename, &id, &month)?,
+                None => parse(&text, &filename, &id),
+            };
+            json(draft.with_openai(automatic))
+        }
         Request::OpenaiMode => json(store()?.openai_mode()?),
         Request::ConfigureOpenai(change) => json(store()?.configure_openai(change)?),
         Request::Suggest(detail) => json(Category::suggest(&detail)),

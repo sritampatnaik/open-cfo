@@ -154,7 +154,7 @@ struct WorkspaceView: View {
             VStack(spacing: 16) {
                 LedgerMark().frame(width: 52, height: 52)
                 Text("Your first month").font(.system(size: 32))
-                Text("Drop bank or credit card PDFs here, then check the transactions before saving them on this Mac.")
+                Text("Drop bank or credit card PDFs here, confirm each month, then review transactions before saving on this Mac.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 312)
                 Button("Choose PDFs…") { choosing = true }.buttonStyle(CapsuleAction(prominent: true))
                 Label("No account or bank login needed", systemImage: "lock")

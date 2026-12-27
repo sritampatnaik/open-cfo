@@ -32,14 +32,9 @@ struct StatementInspector: View {
                         Divider()
                         LabeledContent("Date", value: row.date)
                         Divider()
-                        HStack {
-                            Circle().fill(row.category.tint).frame(width: 8, height: 8)
-                            Picker("Category", selection: Binding(get: { row.category }, set: { category in
-                                changeCategory(category, row: row, in: source)
-                            })) {
-                                ForEach(Category.allCases, id: \.self) { Text($0.rawValue) }
-                            }.labelsHidden().pickerStyle(.menu).buttonStyle(.borderless).disabled(updating)
-                        }
+                        CategoryPicker(selection: Binding(get: { row.category }, set: { category in
+                            changeCategory(category, row: row, in: source)
+                        })).buttonStyle(.borderless).disabled(updating)
                         Divider()
                         Text("Source").font(.headline)
                         info(source)
@@ -87,10 +82,8 @@ struct StatementInspector: View {
                 CountBadge(count: statement.entries.count, tint: .action)
             }
             Divider()
-            Text("\(statement.start) – \(statement.end)").font(.caption).monospacedDigit()
-            if statement.month != library.month {
-                Text("Filed in \(monthLabel(statement.month))").font(.caption).foregroundStyle(.secondary)
-            }
+            Label("Filed in \(monthLabel(statement.month))", systemImage: "calendar")
+                .font(.callout).foregroundStyle(.secondary)
             Button { preview = statement } label: {
                 Label(statement.filename, systemImage: "doc.text").lineLimit(2).truncationMode(.middle)
             }.buttonStyle(.link).foregroundStyle(Color.action)

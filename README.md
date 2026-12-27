@@ -116,11 +116,14 @@ writing simulated balances or credentials to the ledger or keyring.
 
 1. Press Ctrl+O (⌘O on Mac) to choose one or more unlocked PDFs. Each
    file can be up to 100 MB and 500 pages. The native Mac window also accepts drops.
-2. Compare each file with the extracted rows (**View PDF** on native Mac).
-   Fix the bank, account type, currency,
-   period, signs and rows as needed. Negative amounts are outflows. Uncheck
-   files to skip them. Nothing is saved until you click **Import**.
-3. Select a month. PDFs are filed by the last day of their statement period.
+2. Check the suggested **month and year** for each PDF. Open CFO looks at the
+   first page for the statement's closing month and can fall back to the
+   filename locally. Pick a month for any unknowns or uncheck files to skip them.
+3. Click **Next** to extract transactions from the selected files. Compare
+   each draft with the original (**View PDF** on native Mac). Check the bank,
+   account type, currency, signs and rows. Use the category icons and labels
+   to correct suggestions. Negative amounts are outflows. Nothing is saved
+   until you click **Import**. PDFs are filed under your selected month.
    Transactions appear in their own calendar month, with a link back to the
    source even for cross-month statements. Each currency has separate totals.
    Transfers are visible but excluded from cash flow and category spending.
@@ -155,15 +158,20 @@ Credential Manager or an unlocked Linux Secret Service keyring, not in SQLite.
 Saving checks the key's format; the first eligible import checks API access.
 API usage is billed to your OpenAI account.
 
-**Selecting or dropping new PDFs starts processing immediately**, before the
-batch **Import** button saves the results. There is no per-file approval.
+With OpenAI enabled, selecting or dropping PDFs starts a short month-only
+pass. When there are first-page date candidates, GPT‑6 Luna chooses among
+them via Decisions. This request contains only normalized months (`YYYY-MM`)
+and fixed labels such as `period` or `closing`. It includes no original
+header text, filenames or transactions. If the model is unavailable or
+uncertain, the app falls back to local detection or asks you to choose.
+**Next** starts transaction processing for the files you kept.
 Choose **Pause** before selecting files you want to keep entirely offline.
 **Resume** reuses your saved key. **Remove key** disables automatic processing
 and deletes the local credential without revoking it at OpenAI. Changes apply
 to future imports; canceling cannot recall a request already sent. Existing
 statements aren't reprocessed.
 
-Open CFO constructs a short header and selects candidate lines from locally
+After **Next**, Open CFO constructs a short header and selects candidate lines from locally
 extracted text. It filters common personal fields and masks patterns such as
 long numbers and email addresses. **Masking can miss personal details.**
 The Rust core sends this text (potentially including banks, balances,
@@ -222,7 +230,7 @@ tests the Swift bridge, PDFKit and detecting changes between review and import.
 
 Run `python3 -m http.server 8000 --directory site` and visit <http://localhost:8000>.
 The tour and demo show the Mac app with synthetic statements and portfolio
-balances. When the app changes, capture Overview, Transactions, Statements,
+balances. When the app changes, capture Overview, Import, Transactions, Statements,
 Net Worth, Settings and Brokerages from the same build. Keep key fields empty. Replace
 the lossless WebP screenshots and `workspace.mp4` together, update captions
 and alt text in `site/index.html`, and bump cache versions for reused URLs.

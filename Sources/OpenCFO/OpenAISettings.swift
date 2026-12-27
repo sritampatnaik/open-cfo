@@ -23,7 +23,7 @@ struct OpenAISettings: View {
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Color.highlight, in: Capsule())
             }
-            Text("When enabled, each new PDF import automatically sends masked statement text to OpenAI for extraction and categorization. You won’t be asked again.")
+            Text("When enabled, selecting PDFs automatically sends OpenAI only candidate months and date labels from the first page. After Next, OpenAI receives masked text from included PDFs to extract and categorize transactions.")
             VStack(alignment: .leading, spacing: 12) {
                 Text("OpenAI API key").font(.headline)
                 SecureField(configured ? "Enter a replacement key" : "sk-…", text: $key)

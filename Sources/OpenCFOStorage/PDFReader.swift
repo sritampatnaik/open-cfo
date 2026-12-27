@@ -18,7 +18,11 @@ public enum PDFReadError: LocalizedError {
 /// Serialize extraction off the main thread, keeping one document and one
 /// rasterized page in memory at a time, even for a large batch.
 public actor PDFReader {
-    public init() {}
+    private let automaticStillEnabled: @Sendable () async -> Bool
+
+    public init(automaticStillEnabled: @escaping @Sendable () async -> Bool = { true }) {
+        self.automaticStillEnabled = automaticStillEnabled
+    }
 
     private func read(_ url: URL) throws -> Data {
         guard url.isFileURL else { throw PDFReadError.invalid }
@@ -26,7 +30,9 @@ public actor PDFReader {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= 100_000_000
         else { throw PDFReadError.oversized }
-        return try Data(contentsOf: url)
+        let data = try Data(contentsOf: url)
+        guard data.count <= 100_000_000 else { throw PDFReadError.oversized }
+        return data
     }
 
     public func original(_ url: URL, matching id: String) throws -> Data {
@@ -35,9 +41,34 @@ public actor PDFReader {
         return data
     }
 
-    public func extract(_ url: URL, excluding ids: Set<String>, automatic: Bool = false) throws -> ParseResult {
+    public func preview(_ url: URL, excluding ids: Set<String>, automatic: Bool = false) async throws
+        -> (id: String, hint: MonthHint) {
+        let header = try readText(url, excluding: ids, firstPageOnly: true)
+        let enabled = automatic ? await automaticStillEnabled() : false
+        try Task.checkCancellation()
+        let hint = try StatementParser.detectMonth(text: header.text, filename: url.lastPathComponent,
+                                                   automatic: enabled)
+        return (header.id, hint)
+    }
+
+    public func extract(_ url: URL, excluding ids: Set<String>, automatic: Bool = false,
+                        month: String? = nil, matching expectedID: String? = nil) async throws -> ParseResult {
+        let document = try readText(url, excluding: ids, matching: expectedID, firstPageOnly: false)
+        // OCR can take a while. Honor a pause or key removal before sending text.
+        let enabled = automatic ? await automaticStillEnabled() : false
+        try Task.checkCancellation()
+        var parsed = try StatementParser.parse(text: document.text, filename: url.lastPathComponent,
+                                               id: document.id, automatic: enabled, month: month)
+        if document.usedOCR { parsed.warnings.insert("Scan detected. Check OCR results.", at: 0) }
+        return parsed
+    }
+
+    private func readText(_ url: URL, excluding ids: Set<String>, matching expectedID: String? = nil,
+                          firstPageOnly: Bool) throws -> (id: String, text: String, usedOCR: Bool) {
+        try Task.checkCancellation()
         let data = try read(url)
         let id = try RustCore.digest(data)
+        if let expectedID, id != expectedID { throw PDFReadError.changed }
         guard !ids.contains(id) else { throw PDFReadError.duplicate }
         guard let pdf = PDFDocument(data: data) else { throw PDFReadError.invalid }
         guard !pdf.isLocked else { throw PDFReadError.locked }
@@ -45,7 +76,8 @@ public actor PDFReader {
         guard pdf.pageCount <= 500 else { throw PDFReadError.oversized }
         var pages: [String] = []
         var usedOCR = false
-        for index in 0..<pdf.pageCount {
+        let count = firstPageOnly ? 1 : pdf.pageCount
+        for index in 0..<count {
             try Task.checkCancellation()
             let text: String = try autoreleasepool {
                 guard let page = pdf.page(at: index) else { throw PDFReadError.invalid }
@@ -58,10 +90,7 @@ public actor PDFReader {
             pages.append(text)
         }
         try Task.checkCancellation()
-        var parsed = try StatementParser.parse(text: pages.joined(separator: "\n"), filename: url.lastPathComponent,
-                                               id: id, automatic: automatic)
-        if usedOCR { parsed.warnings.insert("Scan detected. Check OCR results.", at: 0) }
-        return parsed
+        return (id, pages.joined(separator: "\n"), usedOCR)
     }
 
     private func recognize(_ page: PDFPage) throws -> String {

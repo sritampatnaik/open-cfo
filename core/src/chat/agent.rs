@@ -270,8 +270,24 @@ pub(super) fn execute(
         if store.chat_route(request)? != provider || request.provider == "local" {
             return Err(INVALID);
         }
-        let turn = match send(body).and_then(|r| decode(provider, &request.question, r, &mut input))
-        {
+        let response = match send(body) {
+            Ok(response) => response,
+            Err(_) if !first => break, // Keep completed local results.
+            Err(error) => {
+                // Only retry a recognized read against the local ledger. Never
+                // infer a write from a failure or reinterpret untrusted output.
+                let Some(plan) = super::planner::fallback(&request.question) else {
+                    return Err(error);
+                };
+                if store.chat_route(request)? != provider {
+                    return Err(error);
+                }
+                let mut reply = store.answer(request, plan)?.reply;
+                reply.text = format!("{error}\nBuilt-in result:\n{}", reply.text);
+                return Ok(reply);
+            }
+        };
+        let turn = match decode(provider, &request.question, response, &mut input) {
             Ok(turn) => turn,
             Err(error) if first => return Err(error),
             Err(_) => break, // The local results are still useful.

@@ -243,7 +243,7 @@ impl Entry {
     }
 
     // The editor can contain zero while a signed amount is being typed.
-    fn add_cash_flow(&self, inflow: &mut i128, outflow: &mut i128) -> Direction {
+    pub(crate) fn add_cash_flow(&self, inflow: &mut i128, outflow: &mut i128) -> Direction {
         if self.category == Category::Transfer {
             return Direction::Transfer;
         }

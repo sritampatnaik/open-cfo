@@ -203,6 +203,14 @@ category filters. Net worth is the current snapshot, not a historical total.
 
 - Ask “Where did my money go?”, “Compare with last month”, “What were my
   biggest expenses?” or “What’s my net worth?”.
+- “How much did I spend on Grab this whole year?” uses January 1 through
+  today on your device, regardless of the selected month. You can also ask
+  about “last year”, “in 2025” or “the last 90 days” (1–366 days, including
+  today). These totals run locally even with OpenAI or Ollama selected.
+  They cover saved accounts in the selected currency. Spending counts
+  charges, excluding transfers and positive refunds. The breakdown shows
+  only months with imported activity; missing months are unknown, not zero.
+  Ask about one month to preview edits.
 - Try “How much did I spend on GRAB?” then “Move those to Travel”. Description
   matching ignores case and includes substrings such as GRABFOOD. Review the
   exact rows and their old and new categories, then **Apply** or **Cancel**.
@@ -245,6 +253,12 @@ Ollama and opted-in OpenAI analysis can use up to four model requests per
 question. Check generated explanations against the local results shown below
 them. Ask separately for an edit: only the initial request can propose one,
 and no model can approve it.
+
+Chat model requests share a 60-second network timeout per question. If the
+first request fails, Ask CFO can show a labeled Built-in result for a simple
+question like “How much did I spend on Grab?”. It never retries an edit or
+switches to a different model provider. If later requests fail, you still
+get the completed local results.
 
 Statement retrieval uses sparse TF-IDF word vectors on this device, not a
 cloud embedding service or MCP server. It favors exact phrases and returns

@@ -1,8 +1,7 @@
 //! Schema-constrained tasks shared by OpenAI Responses and local Ollama.
-use super::{INVALID, Provider, RESPONSES};
+use super::{INVALID, Provider, RESPONSES, Timeout};
 use crate::{Error, Result};
 use serde_json::{Value, json};
-use std::time::Duration;
 
 pub(super) const CHAT: &str = "http://127.0.0.1:11434/api/chat";
 const SHOW: &str = "http://127.0.0.1:11434/api/show";
@@ -10,15 +9,20 @@ const UNAVAILABLE: Error = Error::Invalid(
     "Cannot run this Ollama model. Check that Ollama is running and the model is installed locally.",
 );
 
-pub(super) fn local_client(timeout: u64) -> impl FnMut(&'static str, Value) -> Result<Value> {
+pub(super) fn local_client(timeout: Timeout) -> impl FnMut(&'static str, Value) -> Result<Value> {
     // Never inherit a system proxy, follow redirects or attach an OpenAI key.
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(timeout)))
         .build()
         .into();
     let mut checked = String::new();
+    let unavailable = move |error: ureq::Error| match error {
+        ureq::Error::Timeout(_) if matches!(timeout, Timeout::ChatDeadline(_)) => {
+            Error::Invalid("Ollama timed out. Try a smaller model or choose Built-in.")
+        }
+        _ => UNAVAILABLE,
+    };
     move |endpoint, body| {
         if endpoint != CHAT {
             return Err(UNAVAILABLE);
@@ -30,8 +34,11 @@ pub(super) fn local_client(timeout: u64) -> impl FnMut(&'static str, Value) -> R
         if checked != model || tools {
             let detail: Value = agent
                 .post(SHOW)
+                .config()
+                .timeout_global(Some(timeout.remaining()?))
+                .build()
                 .send_json(json!({"model":model}))
-                .map_err(|_| UNAVAILABLE)?
+                .map_err(unavailable)?
                 .body_mut()
                 .with_config()
                 .limit(2_000_000)
@@ -51,8 +58,11 @@ pub(super) fn local_client(timeout: u64) -> impl FnMut(&'static str, Value) -> R
         }
         agent
             .post(CHAT)
+            .config()
+            .timeout_global(Some(timeout.remaining()?))
+            .build()
             .send_json(body)
-            .map_err(|_| UNAVAILABLE)?
+            .map_err(unavailable)?
             .body_mut()
             .with_config()
             .limit(2_000_000)

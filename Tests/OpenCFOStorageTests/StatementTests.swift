@@ -136,6 +136,82 @@ final class StatementTests: XCTestCase {
         XCTAssertEqual(saved, [reviewed])
     }
 
+    func testChatModelsAreOptInAndIndependentOfImports() async throws {
+        let store = try StatementStore()
+        let models = try AIModels.available()
+        var settings = try await store.aiSettings()
+        XCTAssertEqual(settings.openai.chat, "local")
+        XCTAssertEqual(settings.ollama.chat, "local")
+        XCTAssertEqual(settings.chatModel(mode: .enabled), .local)
+        let openai = try XCTUnwrap(models.openai.chat.first { $0 != "local" })
+        settings.openai = TaskModels(month: "local", extraction: "local", category: "local", chat: openai)
+        settings = try await store.saveAiSettings(settings)
+        XCTAssertNil(settings.activeProvider(mode: .enabled))
+        XCTAssertEqual(settings.chatModel(mode: .enabled), ChatModel(provider: .openai, model: openai))
+        XCTAssertEqual(settings.chatModel(mode: .off), .local)
+        XCTAssertEqual(settings.chatModel(mode: .paused), .local)
+        let offline = try await store.chat(question: "What's my net worth?", month: "", currency: "",
+                                           using: settings.chatModel(mode: .off))
+        XCTAssertNil(offline.proposal)
+        settings.provider = .ollama
+        settings.ollama.chat = try XCTUnwrap(models.ollama.chat.first { $0 != "local" })
+        settings = try await store.saveAiSettings(settings)
+        XCTAssertEqual(settings.chatModel(mode: .paused), ChatModel(provider: .ollama, model: settings.ollama.chat))
+        do {
+            _ = try await store.chat(question: "What's my net worth?", month: "", currency: "", using: .local)
+            XCTFail("A stale model selection must not route a question to a new provider")
+        } catch is CoreError {}
+    }
+
+    func testChatPreviewsAndAppliesOnlyUnchangedTransactions() async throws {
+        let store = try StatementStore()
+        let pdf = Data("chat".utf8)
+        var statement = try parse(example, id: RustCore.digest(pdf)).statement
+        statement.entries = [
+            Entry(date: "2025-12-31", detail: "GRAB", cents: -400, category: .transport),
+            Entry(date: "2026-01-03", detail: "GRAB", cents: -900, category: .transport),
+            Entry(date: "2026-01-04", detail: "Cafe", cents: -500, category: .dining)
+        ]
+        try await store.insert(statement, pdf: pdf)
+        func ask(_ question: String) async throws -> ChatReply {
+            try await store.chat(question: question, month: "2026-01", currency: "SGD", using: .local)
+        }
+        let answer = try await ask("Where did my money go?")
+        XCTAssertFalse(answer.text.isEmpty)
+        XCTAssertFalse(answer.lines.isEmpty)
+        XCTAssertNil(answer.proposal)
+        let preview = try await ask("Categorize GRAB as Travel")
+        let proposal = try XCTUnwrap(preview.proposal)
+        XCTAssertTrue(preview.lines.contains { $0.contains("Transport") && $0.contains("Travel") })
+        let original = try await store.all()
+        XCTAssertEqual(original, [statement])
+
+        statement.entries[1].category = .shopping
+        try await store.update(statement)
+        do {
+            _ = try await store.applyChat(proposal)
+            XCTFail("Do not overwrite an edit made after the preview")
+        } catch is CoreError {}
+        let updated = try await store.all()
+        XCTAssertEqual(updated, [statement])
+        let refreshed = try await ask("Categorize GRAB as Travel")
+        let result = try await store.applyChat(XCTUnwrap(refreshed.proposal))
+        XCTAssertFalse(result.isEmpty)
+        statement.entries[1].category = .travel
+        let saved = try await store.all()
+        XCTAssertEqual(saved, [statement])
+
+        let rule = try await ask("Always categorize GRAB as Transport")
+        let before = try await store.aiSettings()
+        XCTAssertTrue(before.rules.isEmpty)
+        _ = try await store.applyChat(XCTUnwrap(rule.proposal))
+        let after = try await store.aiSettings()
+        XCTAssertEqual(after.rules.first?.contains.uppercased(), "GRAB")
+        XCTAssertEqual(after.rules.first?.category, .transport)
+        let unchanged = try await store.all()
+        XCTAssertEqual(unchanged, [statement])
+    }
+
     func testCrossYearAndExactMonthlyTotals() throws {
         let statement = try parse(example).statement
         XCTAssertNil(statement.validationError)
@@ -377,7 +453,7 @@ final class StatementTests: XCTestCase {
         try writePDF([example], to: file)
         var settings = try AIModels.available().defaults()
         settings.provider = .ollama
-        settings.ollama = TaskModels(month: "local", extraction: "local", category: "local")
+        settings.ollama = TaskModels(month: "local", extraction: "local", category: "local", chat: "local")
         XCTAssertNil(settings.activeProvider(mode: .enabled))
         settings.rules = [CategoryRule(contains: "cafe", category: .travel)]
         let checks = expectation(description: "Permission checked after each PDF read")

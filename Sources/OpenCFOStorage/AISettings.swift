@@ -8,6 +8,7 @@ public struct TaskModels<Value: Codable & Equatable & Sendable>: Codable, Equata
     public var month: Value
     public var extraction: Value
     public var category: Value
+    public var chat: Value
 }
 
 public struct AIModels: Decodable, Sendable {
@@ -26,10 +27,17 @@ public struct AIModels: Decodable, Sendable {
                   let category = choices.category.first else {
                 throw CoreError(errorDescription: "No import models available.")
             }
-            return TaskModels(month: month, extraction: extraction, category: category)
+            return TaskModels(month: month, extraction: extraction, category: category, chat: "local")
         }
         return try AISettings(provider: .openai, openai: first(openai), ollama: first(ollama), rules: [])
     }
+}
+
+public struct ChatModel: Equatable, Sendable {
+    public let provider: AIProvider?
+    public let model: String
+
+    public static let local = ChatModel(provider: nil, model: "local")
 }
 
 public struct CategoryRule: Codable, Identifiable, Equatable, Sendable {
@@ -64,5 +72,11 @@ public struct AISettings: Codable, Equatable, Sendable {
         guard automaticImportsEnabled(mode: mode) else { return nil }
         let tasks = provider == .openai ? openai : ollama
         return [tasks.month, tasks.extraction, tasks.category].allSatisfy { $0 == "local" } ? nil : provider
+    }
+
+    public func chatModel(mode: OpenAIMode) -> ChatModel {
+        let model = provider == .openai ? openai.chat : ollama.chat
+        guard model != "local", provider != .openai || mode == .enabled else { return .local }
+        return ChatModel(provider: provider, model: model)
     }
 }

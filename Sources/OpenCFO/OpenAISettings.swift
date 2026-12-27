@@ -22,7 +22,7 @@ struct OpenAISettings: View {
             }
             Text(library.aiSettings?.provider == .ollama
                  ? "Ollama is the saved provider. This key stays unused until you save OpenAI as your provider."
-                 : "Key changes apply immediately to saved settings. Enabling may send masked statement text and matching rules to OpenAI.")
+                 : "Key changes apply immediately to saved OpenAI tasks. Imports may send masked statement text and matching rules. Chat sends only your new prompt. Pausing switches both to built-in tools.")
                 .font(.callout).foregroundStyle(Color.muted)
             SecureField(configured ? "Enter a replacement key" : "sk-…", text: $key)
                 .focused($keyFocused).textFieldStyle(.roundedBorder).accessibilityLabel("OpenAI API key")
@@ -54,7 +54,7 @@ struct OpenAISettings: View {
             Button("Cancel", role: .cancel) {}
             Button("Remove key", role: .destructive) { update(.remove) }
         } message: {
-            Text("Future imports won’t use OpenAI. This won’t revoke your key at OpenAI or change Ollama settings.")
+            Text("Imports and chat won’t use OpenAI. This won’t revoke your key at OpenAI or change Ollama settings.")
         }
     }
 

@@ -115,13 +115,15 @@ impl Settings {
         ui.horizontal(|ui| {
             ui.label(RichText::new("AI Settings").size(26.0));
             style::right(ui, |ui| {
-                let provider = if active {
-                    self.saved.provider.to_string()
+                let provider = self.saved.provider.to_string();
+                let imports = if active { &provider } else { "Built-in" };
+                let chat = if self.saved.chat_model(self.mode).0 == "local" {
+                    "Built-in"
                 } else {
-                    "Built-in only".into()
+                    &provider
                 };
                 ui.strong(format!(
-                    "Active: {provider}   ·   Rules: {}",
+                    "Imports: {imports}   ·   Chat: {chat}   ·   Rules: {}",
                     self.saved.rules.len()
                 ));
             });
@@ -137,7 +139,7 @@ impl Settings {
             ui.add(Label::new(RichText::new(&summary).weak()).truncate())
                 .on_hover_text(summary);
         } else {
-            ui.weak("Imports run on this device. No data is sent to a model.");
+            ui.weak("Imports run on this device. No statement data is sent to a model.");
         }
         ui.horizontal(|ui| {
             let mode = match self.mode {
@@ -185,10 +187,12 @@ impl Settings {
             if dirty {
                 ui.colored_label(style::WARNING, "Unsaved changes");
             } else {
-                ui.weak("Saved settings apply to new imports.");
+                ui.weak("Saved settings apply to new imports and chats.");
             }
             style::right(ui, |ui| {
-                let title = if self.draft.enabled(self.mode) {
+                let title = if self.draft.enabled(self.mode)
+                    || self.draft.chat_model(self.mode).0 != "local"
+                {
                     format!("Save & use {}", self.draft.provider)
                 } else {
                     "Save settings".into()
@@ -224,6 +228,7 @@ impl Settings {
                 options.extraction,
             ),
             ("Categorization", &mut models.category, options.category),
+            ("Chat", &mut models.chat, options.chat),
         ] {
             ui.horizontal(|ui| {
                 field_label(ui, 180.0, task);
@@ -256,7 +261,7 @@ impl Settings {
         }
         ui.separator();
         if provider == Provider::Ollama {
-            ui.label("Choose a preset or type the name of a model installed in Ollama (127.0.0.1:11434). No key or cloud models. “local” uses the built-in parser.");
+            ui.label("Choose a preset or type the name of a model installed in Ollama (127.0.0.1:11434). No key or cloud models. “local” runs the task without a model.");
         } else if self.mode != Mode::Enabled {
             ui.label("OpenAI stays off until you enable it in the OpenAI key tab.");
         }
@@ -367,7 +372,8 @@ fn model_label(value: &str) -> &str {
 }
 
 fn disclosure(ui: &mut Ui, provider: Provider) {
-    ui.weak(format!("For enabled AI tasks, selecting PDFs can send month clues to {provider}. Next can send masked text and matching rules for checked PDFs. Original PDFs stay on this device."));
+    ui.weak(format!("Chat is offline by default. Enabling a chat model sends only the question you type to {provider}, never your ledger or chat history."));
+    ui.weak(format!("For enabled import tasks, selecting PDFs can send month clues to {provider}. Next can send masked text and matching rules for checked PDFs. Original PDFs stay on this device."));
     if provider == Provider::OpenAI {
         ui.weak("OpenAI may receive dates, amounts, balances and merchant names. Masking can miss personal details. API charges apply.");
     }
@@ -460,6 +466,7 @@ mod tests {
                         "Statement month",
                         "Transaction extraction",
                         "Categorization",
+                        "Chat",
                     ],
                     |ui| {
                         assert!(!settings.show(ui, &store));
@@ -481,6 +488,35 @@ mod tests {
                 assert!(!settings.show(ui, &store));
             });
         }
+    }
+
+    #[test]
+    fn chat_only_does_not_enable_ai_imports() {
+        let store = Store::open(":memory:").unwrap();
+        let mut settings = Settings::new(Mode::Off, store.ai_settings().unwrap());
+        settings.draft.provider = Provider::Ollama;
+        let models = &mut settings.draft.ollama;
+        assert_eq!(models.chat, "local");
+        models.month = "local".into();
+        models.extraction = "local".into();
+        models.category = "local".into();
+        models.chat = "qwen3:4b".into();
+        settings.save(&store);
+        let saved = store.ai_settings().unwrap();
+        assert_eq!(saved.chat_model(Mode::Off), ("ollama", "qwen3:4b"));
+        assert!(!saved.enabled(Mode::Off));
+        let ctx = egui::Context::default();
+        style::configure(&ctx);
+        crate::assert_minimum_ui(
+            &ctx,
+            &[
+                "Imports: Built-in   ·   Chat: Ollama   ·   Rules: 0",
+                "Chat",
+            ],
+            |ui| {
+                assert!(!settings.show(ui, &store));
+            },
+        );
     }
 
     #[test]

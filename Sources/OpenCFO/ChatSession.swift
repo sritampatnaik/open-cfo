@@ -1,0 +1,98 @@
+import OpenCFOStorage
+import SwiftUI
+
+@MainActor @Observable
+final class ChatSession {
+    struct Message: Identifiable {
+        enum Kind { case question, answer, preview, notice, failure }
+        let id = UUID()
+        let kind: Kind
+        let text: String
+        var lines: [String] = []
+    }
+
+    var draft = ""
+    private(set) var messages: [Message] = []
+    private(set) var applying = false
+    private var context: String?
+    private var proposal: String?
+
+    var waiting: Bool { messages.last?.kind == .question }
+    var canApply: Bool { proposal != nil }
+
+    func clear() {
+        messages.removeAll()
+        draft = ""
+        context = nil
+        proposal = nil
+    }
+
+    func invalidate() {
+        context = nil
+        if waiting || canApply {
+            proposal = nil
+            messages.append(Message(kind: .notice, text: "The ledger changed. Please ask again."))
+        }
+    }
+
+    func send(_ text: String, using model: ChatModel, in library: Library) {
+        let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, !waiting, !applying, library.ready, model == library.chatModel else { return }
+        draft = ""
+        proposal = nil
+        let prompt = Message(kind: .question, text: question)
+        messages.append(prompt)
+        Task {
+            // A clear, scope change or edit invalidates even an in-flight reply.
+            guard messages.last?.id == prompt.id else { return }
+            do {
+                let reply = try await library.ask(question, context: context, using: model)
+                guard messages.last?.id == prompt.id else { return }
+                context = reply.context
+                proposal = reply.proposal
+                messages.append(Message(kind: canApply ? .preview : .answer, text: reply.text, lines: reply.lines))
+            } catch {
+                guard messages.last?.id == prompt.id else { return }
+                messages.append(Message(kind: .failure, text: error.localizedDescription))
+            }
+        }
+    }
+
+    func cancel(_ id: UUID) {
+        guard canApply, messages.last?.id == id else { return }
+        proposal = nil
+        messages.append(Message(kind: .notice, text: "Canceled. No changes saved."))
+    }
+
+    func apply(_ id: UUID, in library: Library) {
+        guard let proposal, messages.last?.id == id else { return }
+        self.proposal = nil
+        context = nil
+        applying = true
+        Task {
+            defer { applying = false }
+            do {
+                let result = try await library.applyChat(proposal)
+                guard messages.last?.id == id else { return }
+                messages.append(Message(kind: .notice, text: result))
+            } catch {
+                guard messages.last?.id == id else { return }
+                messages.append(Message(kind: .failure, text: error.localizedDescription))
+            }
+        }
+    }
+}
+
+extension Library {
+    var chatStatus: String {
+        switch chatModel.provider {
+        case .openai: return "OpenAI · \(chatModel.model)"
+        case .ollama: return "Ollama · \(chatModel.model)"
+        case nil:
+            if aiSettings?.provider == .openai, aiSettings?.openai.chat != "local" {
+                return openAIMode == .paused ? "Built-in · OpenAI paused" : "Built-in · no OpenAI key"
+            }
+            return "Built-in · on this Mac"
+        }
+    }
+}

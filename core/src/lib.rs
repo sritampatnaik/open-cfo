@@ -1,6 +1,7 @@
 //! Local finance logic shared by the SwiftUI and portable desktop clients.
 pub mod ai;
 pub mod broker;
+pub mod chat;
 mod ledger;
 mod parser;
 pub mod reports;

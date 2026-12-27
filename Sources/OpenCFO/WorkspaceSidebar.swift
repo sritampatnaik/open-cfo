@@ -92,7 +92,7 @@ struct WorkspaceSidebar: View {
                 Image(systemName: "gearshape").frame(width: 18)
                 Text("Settings")
                 Spacer()
-                if library.aiSettings?.activeProvider(mode: library.openAIMode) != nil {
+                if library.aiSettings?.activeProvider(mode: library.openAIMode) != nil || library.chatModel.provider != nil {
                     Text("AI on").font(.caption).foregroundStyle(Color.incoming)
                 }
             }

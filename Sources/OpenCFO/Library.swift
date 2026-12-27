@@ -30,24 +30,38 @@ final class Library {
         }
     }
     private(set) var aiSettings: AISettings? {
-        didSet { if oldValue != aiSettings { importGeneration += 1 } }
+        didSet {
+            if oldValue != aiSettings { importGeneration += 1 }
+            if oldValue?.rules != aiSettings?.rules { chat.invalidate() }
+        }
     }
     private(set) var aiModels: AIModels?
     private var importGeneration = 0
     private(set) var portfolio: Portfolio?
     private(set) var brokerBusy = false
     var settingsTab = SettingsTab.ai
-    private(set) var statements: [Statement] = []
+    private(set) var statements: [Statement] = [] {
+        didSet { chat.invalidate() }
+    }
     private var index: MonthSummary.Index = [:]
     private(set) var ready = false
     var error: String?
-    var month: String?
-    var currency = ""
+    var month: String? {
+        didSet { if month != oldValue { chat.clear() } }
+    }
+    var currency = "" {
+        didSet { if currency != oldValue { chat.clear() } }
+    }
     var selected: UUID?
     var page = LedgerPage.overview
     var category: Category?
     var search = ""
-    var showsInspector = false
+    var showsInspector = false {
+        didSet { if showsInspector { showsChat = false } }
+    }
+    var showsChat = false
+    let chat = ChatSession()
+    var chatModel: ChatModel { aiSettings?.chatModel(mode: openAIMode) ?? .local }
 
     func navigate(_ page: LedgerPage, category: Category? = nil) {
         self.page = page
@@ -117,6 +131,25 @@ final class Library {
         aiSettings = try await store.saveAiSettings(settings)
     }
 
+    func ask(_ question: String, context: String?, using model: ChatModel) async throws -> ChatReply {
+        guard let store else { throw CocoaError(.fileReadUnknown) }
+        return try await store.chat(question: question, month: month ?? "", currency: currency,
+                                    context: context, using: model)
+    }
+
+    func applyChat(_ proposal: String) async throws -> String {
+        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        let message = try await store.applyChat(proposal)
+        do {
+            statements = try await store.all()
+            refreshSummaries()
+            aiSettings = try await store.aiSettings()
+        } catch {
+            self.error = "Changes saved, but the workspace couldn’t refresh. \(error.localizedDescription)"
+        }
+        return message
+    }
+
     struct ImportSnapshot: Sendable {
         let settings: AISettings
         let automatic: Bool
@@ -183,6 +216,7 @@ final class Library {
     func loadPortfolio(_ change: PortfolioChange? = nil) async throws {
         guard let store else { throw CocoaError(.fileReadUnknown) }
         portfolio = try await store.portfolio(change)
+        if change != nil { chat.invalidate() }
     }
 
     func updateBroker(_ provider: String, _ change: BrokerChange) async throws {
@@ -190,6 +224,7 @@ final class Library {
         brokerBusy = true
         defer { brokerBusy = false }
         portfolio = try await store.broker(provider, change)
+        chat.invalidate()
     }
 
     func savedReport(kind: String, month: String) async throws -> (report: Report, pdf: Data) {
@@ -202,11 +237,13 @@ final class Library {
     func saveReport(_ report: Report, pdf: Data) async throws {
         guard let store else { throw CocoaError(.fileWriteUnknown) }
         portfolio = try await store.saveReport(report, pdf: pdf)
+        chat.invalidate()
     }
 
     func removeReport(kind: String, month: String) async throws {
         guard let store else { throw CocoaError(.fileWriteUnknown) }
         portfolio = try await store.removeReport(kind: kind, month: month)
+        chat.invalidate()
     }
 
     func document(_ id: String) async throws -> Data {

@@ -32,6 +32,8 @@ enum Request {
     AiSettings,
     SaveAiSettings(crate::ai::Settings),
     AiModels,
+    Chat(crate::chat::Request),
+    ApplyChat(String),
     OpenaiMode,
     ConfigureOpenai(crate::ai::Change),
     Suggest(String),
@@ -108,6 +110,8 @@ fn handle(store: Option<&Store>, request: Request, pdf: &[u8]) -> Result<Vec<u8>
             json(draft.with_ai(&settings, automatic))
         }
         Request::AiSettings => json(store()?.ai_settings()?),
+        Request::Chat(request) => json(store()?.chat(request)?),
+        Request::ApplyChat(proposal) => json(store()?.apply_chat(&proposal)?),
         Request::SaveAiSettings(settings) => json(store()?.save_ai_settings(&settings)?),
         Request::AiModels => json(serde_json::json!({
             "openai": crate::ai::model_options(crate::ai::Provider::OpenAI),

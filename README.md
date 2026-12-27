@@ -188,11 +188,39 @@ rows, foreign amounts and scans can produce wrong or missing transactions.
 postings in regenerated statements are flagged and unchecked by default.
 Overlapping periods are not automatically reconciled.
 
+## Ask CFO
+
+Choose **Ask CFO** in the toolbar (⌘J on Mac) or the Windows/Linux sidebar.
+The panel on the right starts with your selected month and currency. It uses
+transaction dates, not statement filing months, and ignores search and
+category filters. Net worth is the current snapshot, not a historical total.
+
+- Ask “Where did my money go?”, “Compare with last month”, “What were my
+  biggest expenses?” or “What’s my net worth?”.
+- Try “How much did I spend on GRAB?” then “Move those to Travel”. Description
+  matching ignores case and includes substrings such as GRABFOOD. Review the
+  exact rows and their old and new categories, then **Apply** or **Cancel**.
+  You can change up to 50 matching transactions at once. If a reviewed row
+  changes, ask again for a fresh preview.
+- “Always categorize GRAB as Transport” proposes a new rule at the end of
+  **AI Settings** for future imports. It does not edit saved transactions.
+  Chat cannot delete data, change amounts, place trades or move money.
+
+Chat starts in **Built-in** mode, even if you enabled AI for imports.
+This recognizes common questions and commands without an LLM. For more
+flexible phrasing, select a **Chat** model under **Settings → AI Settings**
+and save. With a model enabled, only your new message is sent for interpretation
+alongside fixed instructions and the category list. Do not type sensitive
+information into an OpenAI prompt. The app does not attach your ledger, PDFs,
+balances or previous messages. Rust runs the query and computes the answer
+locally. The transcript stays in memory; **Clear** discards it. Changing the
+selected month or currency starts a fresh conversation.
+
 ### AI settings and category rules
 
 Imports run offline by default. Open **Settings → AI Settings** (⌘, on Mac)
 to choose a provider and a model for **Statement month**, **Transaction
-extraction** and **Categorization**. Choose **Built-in** for any task to
+extraction**, **Categorization** and **Chat**. Choose **Built-in** for any task to
 run it without an LLM. Save to apply your choices to future imports; the
 app remembers each provider's models separately.
 
@@ -219,7 +247,7 @@ With **OpenAI** selected and saved, choose **Add API key** (**OpenAI key**
 on Windows/Linux), enter your own [API key](https://platform.openai.com/api-keys)
 and click **Save & enable** once. The key is stored in macOS Keychain, Windows
 Credential Manager or an unlocked Linux Secret Service keyring, not in SQLite.
-Saving checks the key's format; the first eligible import checks API access.
+Saving checks the key's format; the first eligible import or chat checks API access.
 API usage is billed to your OpenAI account.
 
 With the default OpenAI models enabled, selecting or dropping PDFs starts a short

@@ -19,6 +19,7 @@ pub struct Portfolio {
     screen: Screen,
     pending: Option<Pending>,
     error: Option<String>,
+    changed: bool,
 }
 
 #[derive(Default)]
@@ -44,6 +45,10 @@ struct Pending {
 }
 
 impl Portfolio {
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
     pub fn invalidate(&mut self) {
         // Settings can change brokerage balances. Keep manual drafts and in-flight quotes.
         self.snapshot = None;
@@ -62,6 +67,7 @@ impl Portfolio {
         match store.change_worth(change) {
             Ok(snapshot) => {
                 self.snapshot = Some(snapshot);
+                self.changed = true;
                 self.screen = Screen::Holdings;
                 self.error = None;
             }
@@ -106,6 +112,7 @@ impl Portfolio {
         if let (Screen::Cpf(editor), Some(data)) = (&mut self.screen, &mut self.snapshot) {
             if editor.show(ui, store, data) {
                 self.screen = Screen::Holdings;
+                self.changed = true;
             }
             return;
         }

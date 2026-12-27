@@ -31,7 +31,7 @@
         <p>Turn bank and card PDFs into a monthly view of your spending. Track net worth across investments, savings, CPF and debt.</p>
         <div class="actions">
           <a class="button" id="hero-download" href="#download">Download Open CFO</a>
-          <a href="workspace.mp4?v=8" id="demo">
+          <a href="workspace.mp4?v=9" id="demo">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
               <path d="M10 8v8l6-4z" fill="currentColor"/>
@@ -43,20 +43,22 @@
     </section>
     <dialog aria-label="Open CFO on Mac">
       <form method="dialog"><button aria-label="Close demo">×</button></form>
-      <video preload="none" src="workspace.mp4?v=8" poster="import.webp?v=8" controls muted playsinline aria-label="Choose AI models, add a category rule, confirm statement months and currencies, then review transactions and net worth."></video>
+      <video preload="none" src="workspace.mp4?v=9" poster="chat.webp?v=9" controls muted playsinline aria-label="See monthly spending, ask about Grab purchases, review a proposed edit and explore net worth."></video>
     </dialog>
     <section id="tour" aria-label="Inside Open CFO" class="wrap">
       <div class="screens" id="preview">
-        <img src="overview.webp?v=6" width="1120" height="698" alt="November cash flow, spending by category and recent transactions in Open CFO for Mac">
-        <img src="import.webp?v=8" width="1120" height="698" hidden alt="Three November statements with detected SGD and USD currencies and an editable SGD default for UOB">
-        <img src="transaction.webp?v=6" width="1120" height="698" hidden alt="November dining transactions filtered by category">
-        <img src="statement.webp?v=6" width="1120" height="698" hidden alt="PDFs from UOB, OCBC and DBS filed under November">
-        <img src="net-worth.webp?v=7" width="1120" height="698" hidden alt="Net Worth showing stocks, brokerages, savings, CPF and debt in Singapore dollars with an Endowus investment breakdown">
-        <img src="settings.webp?v=8" width="1120" height="698" hidden alt="AI Settings with OpenAI and Ollama, three model selectors and a rule for descriptions containing GRAB">
-        <img src="brokerages.webp?v=8" width="1120" height="698" hidden alt="Brokerages in Settings showing Endowus monthly PDF uploads and the read-only Saxo connection">
+        <img src="overview.webp?v=9" width="1120" height="698" alt="November cash flow, spending by category and recent transactions in Open CFO for Mac">
+        <img src="chat.webp?v=9" width="1120" height="698" hidden alt="Ask CFO on the right showing November spending on Grab and the two matching purchases">
+        <img src="import.webp?v=9" width="1120" height="698" hidden alt="Three November statements with detected SGD and USD currencies and an editable SGD default for UOB">
+        <img src="transaction.webp?v=9" width="1120" height="698" hidden alt="November dining transactions filtered by category">
+        <img src="statement.webp?v=9" width="1120" height="698" hidden alt="PDFs from UOB, OCBC and DBS filed under November">
+        <img src="net-worth.webp?v=9" width="1120" height="698" hidden alt="Net Worth showing holdings, savings and debt in Singapore dollars">
+        <img src="settings.webp?v=9" width="1120" height="698" hidden alt="AI Settings with OpenAI and Ollama, separate models for imports and chat, and category rules">
+        <img src="brokerages.webp?v=9" width="1120" height="698" hidden alt="Brokerages in Settings showing Endowus monthly PDF uploads and the read-only Saxo connection">
       </div>
       <div class="switch" role="group" aria-label="Mac app screenshots" hidden>
         <button aria-pressed="true" aria-controls="preview">Overview</button>
+        <button aria-pressed="false" aria-controls="preview" data-caption="Ask about a merchant or compare months. Review each category change before you apply it.">Ask CFO</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Confirm each PDF’s month and currency before extracting transactions.">Import</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Filter by category and trace a purchase back to its original statement.">Transactions</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Find bank and card PDFs by the month you chose at import.">Statements</button>
@@ -65,7 +67,7 @@
         <button aria-pressed="false" aria-controls="preview" data-caption="Upload monthly Endowus statements, check for missing months or connect Saxo for a read-only snapshot.">Brokerages</button>
       </div>
       <p aria-live="polite">Compare income and expenses, then see where your money went.</p>
-      <a class="full-size" href="overview.webp?v=6" target="_blank" rel="noopener">View full size <span aria-hidden="true">↗</span></a>
+      <a class="full-size" href="overview.webp?v=9" target="_blank" rel="noopener">View full size <span aria-hidden="true">↗</span></a>
     </section>
     <div class="information">
       <section class="privacy" id="privacy">
@@ -86,15 +88,20 @@
             <p>Choose one or more unlocked bank or credit card PDFs with selectable text. Check each month and currency, then click Next to extract transactions. Currency detection runs on your device and defaults to SGD when unclear. The native Mac app can also read scans on device.</p>
           </details>
           <details>
+            <summary>What can I do with Ask CFO?</summary>
+            <p>Ask “How much did I spend on GRAB?” and follow up with “Move those to Travel”. Check the matching purchases and choose Apply or Cancel. You can also compare spending, check current net worth and add rules for future imports. Chat can’t delete statements, transfer money or make trades.</p>
+          </details>
+          <details>
             <summary>Can I choose models and set my own categories?</summary>
             <p>In Settings → AI Settings, choose OpenAI or local Ollama and pick a model or the built-in parser for each task. Add rules like “GRABFOOD → Dining” above “GRAB → Transport”. On new imports, the first matching rule wins, even offline. Matches ignore case.</p>
           </details>
           <details>
             <summary>Where do I add my OpenAI key?</summary>
-            <p>Open <a href="settings.webp?v=8" target="_blank" rel="noopener">Settings at the bottom of the sidebar</a> (⌘, on Mac). In AI Settings, select and save OpenAI, then choose Add API key (OpenAI key on Windows and Linux). Enter your key and choose Save &amp; enable. Pause OpenAI before selecting PDFs you want to process offline.</p>
+            <p>Open <a href="settings.webp?v=9" target="_blank" rel="noopener">Settings at the bottom of the sidebar</a> (⌘, on Mac). In AI Settings, select and save OpenAI, then choose Add API key (OpenAI key on Windows and Linux). Enter your key and choose Save &amp; enable. Pause OpenAI before selecting PDFs you want to process offline.</p>
           </details>
           <details>
             <summary>What does OpenAI receive?</summary>
+            <p>Ask CFO starts offline. If you choose an enabled OpenAI model for Chat, it receives your new message to interpret it. Open CFO calculates answers on your device without attaching your ledger, PDFs or chat history. Don’t include private details in your message.</p>
             <p>Only tasks set to use an enabled OpenAI model send data. Month detection sends possible months and years with labels like “closing date.” After Next, extraction sends masked statement text for selected PDFs. Categorization sends descriptions and matching rules. This can include dates, amounts, balances, merchants and personal details the masking misses. Your system credential manager stores your key. Remove it anytime in Settings.</p>
           </details>
           <details>

@@ -78,12 +78,14 @@ struct WorkspaceView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard library.ready, batch == nil, !urls.isEmpty,
+            // Net Worth has dedicated local-only PDF flows. Never route a drop
+            // there to the bank statement importer, which may have AI enabled.
+            guard library.page != .netWorth, library.ready, batch == nil, !urls.isEmpty,
                   urls.allSatisfy({ $0.isFileURL && $0.pathExtension.lowercased() == "pdf" })
             else { return false }
             batch = Batch(urls: urls)
             return true
-        } isTargeted: { targeted = $0 }
+        } isTargeted: { targeted = $0 && library.page != .netWorth }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.pdf], allowsMultipleSelection: true) {
             switch $0 {
             case .success(let urls): if !urls.isEmpty { batch = Batch(urls: urls) }
@@ -132,8 +134,10 @@ struct WorkspaceView: View {
             } else {
                 Text(library.currency).font(.callout.weight(.medium)).foregroundStyle(.secondary)
             }
-            Button("Import PDFs", systemImage: "plus") { choosing = true }
-                .buttonStyle(CapsuleAction(prominent: true)).keyboardShortcut("o").disabled(!library.ready)
+            if library.page != .netWorth {
+                Button("Import PDFs", systemImage: "plus") { choosing = true }
+                    .buttonStyle(CapsuleAction(prominent: true)).keyboardShortcut("o").disabled(!library.ready)
+            }
             if library.page != .statements && library.page != .netWorth {
                 Button {
                     if library.showsInspector { library.closeInspector() } else { library.showsInspector = true }

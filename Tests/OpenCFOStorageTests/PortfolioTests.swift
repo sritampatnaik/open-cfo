@@ -66,6 +66,57 @@ final class PortfolioTests: XCTestCase {
         XCTAssertEqual(snapshot.positions.map(\.profit), [-425, nil])
         XCTAssertEqual(portfolio.foreignCurrencies, ["EUR", "USD"])
         XCTAssertEqual(portfolio.missingValueCount, 1)
+        XCTAssertNil(portfolio.reports)
+    }
+
+    func testBrokerLogosAreBundledPNGs() throws {
+        let saxo = try StatementStore.brokerLogo("saxo")
+        let endowus = try StatementStore.brokerLogo("endowus")
+        XCTAssertNotEqual(saxo, endowus)
+        for data in [saxo, endowus] {
+            XCTAssertTrue(data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
+        }
+    }
+
+    func testManualCPFReplacesOneSnapshotAndUsesSGDRate() async throws {
+        let store = try StatementStore()
+        let initial = try await store.portfolio()
+        let reports = try XCTUnwrap(initial.reports)
+        XCTAssertNil(reports.cpf)
+        XCTAssertTrue(reports.months.isEmpty)
+        var cpf = Report.cpf(month: "2020-01")
+        XCTAssertEqual(cpf.rows.map(\.name), ["Ordinary Account", "Special Account", "MediSave Account"])
+        XCTAssertTrue(cpf.rows.allSatisfy { $0.included && $0.funding.isEmpty })
+        cpf.rows[0].amount = "100.50"
+        cpf.rows[1].amount = "20"
+        cpf.rows[2].amount = "0"
+        let saved = try await store.saveReport(cpf, pdf: Data())
+        XCTAssertEqual(saved.total, 12050)
+        XCTAssertEqual(saved.brokerTotal, 0)
+        XCTAssertEqual(saved.savings, 0)
+        XCTAssertTrue(saved.foreignCurrencies.isEmpty)
+        let copy = try await store.report(kind: "cpf", month: cpf.month)
+        XCTAssertEqual(copy.rows.map(\.amount), cpf.rows.map(\.amount))
+        XCTAssertTrue(copy.filename.isEmpty && copy.digest.isEmpty)
+
+        cpf.month = reports.current
+        cpf.rows[2].amount = "9.50"
+        let updated = try await store.saveReport(cpf, pdf: Data())
+        XCTAssertEqual(updated.total, 13000)
+        XCTAssertEqual(updated.reports?.cpf?.month, reports.current)
+        let missing = try await store.portfolio(.base("USD"))
+        XCTAssertEqual(missing.foreignCurrencies, ["SGD"])
+        XCTAssertEqual(missing.missingValueCount, 1)
+        XCTAssertNil(missing.reports?.cpf?.value)
+        XCTAssertEqual(missing.total, 0)
+        let converted = try await store.portfolio(.rate(currency: "SGD", rate: "0.75"))
+        XCTAssertEqual(converted.reports?.cpf?.value, 9750)
+        XCTAssertEqual(converted.total, 9750)
+        XCTAssertEqual(converted.missingValueCount, 0)
+        let removed = try await store.removeReport(kind: "cpf", month: cpf.month)
+        XCTAssertNil(removed.reports?.cpf)
+        XCTAssertTrue(removed.foreignCurrencies.isEmpty)
+        XCTAssertEqual(removed.total, 0)
     }
 
     func testBridgeTracksCurrentBalancesIndependentlyOfStatements() async throws {

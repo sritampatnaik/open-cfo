@@ -28,15 +28,60 @@ public struct Portfolio: Decodable, Sendable {
     public let values: [Int64?]
     public let providers: [BrokerProvider]
     public let brokers: [BrokerSnapshot]
+    public let reports: Reports?
     public let stocks, savings, debts, brokerTotal, total: Int64
+
+    private var currentReports: [Report] {
+        [reports?.endowus, reports?.cpf].compactMap { $0 }
+    }
 
     // The broker already aggregates cash and positions in its reporting currency.
     public var foreignCurrencies: [String] {
-        Set(items.map(\.currency) + brokers.map(\.currency)).subtracting([base]).sorted()
+        var currencies = Set(items.map(\.currency) + brokers.map(\.currency))
+        if !currentReports.isEmpty { currencies.insert("SGD") }
+        return currencies.subtracting([base]).sorted()
     }
 
     public var missingValueCount: Int {
         values.filter { $0 == nil }.count + brokers.filter { $0.included && $0.value == nil }.count
+            + currentReports.filter { $0.value == nil && $0.rows.contains(where: \.included) }.count
+    }
+}
+
+public struct Reports: Decodable, Sendable {
+    public let current, expected, status: String
+    public let months, missing: [String]
+    public let endowus, cpf: Report?
+}
+
+public struct Balance: Codable, Identifiable, Equatable, Sendable {
+    // Stable identity while editing; the core only stores the four balance fields.
+    private enum CodingKeys: CodingKey { case name, funding, amount, included }
+    public let id = UUID()
+    public var name, funding, amount: String
+    public var included: Bool
+
+    public init(name: String = "", funding: String = "Cash", amount: String = "", included: Bool = true) {
+        self.name = name
+        self.funding = funding
+        self.amount = amount
+        self.included = included
+    }
+}
+
+public struct Report: Codable, Equatable, Sendable {
+    public let kind: String
+    public var month: String
+    public let filename, digest: String
+    public var rows: [Balance]
+    public let total: Int64
+    public let value: Int64?
+    public var warning: String
+
+    public static func cpf(month: String) -> Report {
+        let names = ["Ordinary Account", "Special Account", "MediSave Account"]
+        return Report(kind: "cpf", month: month, filename: "", digest: "",
+                      rows: names.map { Balance(name: $0, funding: "") }, total: 0, value: nil, warning: "")
     }
 }
 

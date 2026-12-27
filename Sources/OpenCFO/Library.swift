@@ -157,6 +157,23 @@ final class Library {
         portfolio = try await store.broker(provider, change)
     }
 
+    func savedReport(kind: String, month: String) async throws -> (report: Report, pdf: Data) {
+        guard let store else { throw CocoaError(.fileReadUnknown) }
+        let report = try await store.report(kind: kind, month: month)
+        let pdf = report.digest.isEmpty ? Data() : try await store.reportPDF(kind: kind, month: month)
+        return (report, pdf)
+    }
+
+    func saveReport(_ report: Report, pdf: Data) async throws {
+        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        portfolio = try await store.saveReport(report, pdf: pdf)
+    }
+
+    func removeReport(kind: String, month: String) async throws {
+        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        portfolio = try await store.removeReport(kind: kind, month: month)
+    }
+
     func document(_ id: String) async throws -> Data {
         guard let store else { throw CocoaError(.fileReadUnknown) }
         return try await store.document(id)

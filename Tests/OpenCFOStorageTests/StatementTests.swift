@@ -194,6 +194,58 @@ final class StatementTests: XCTestCase {
         context.closePDF()
     }
 
+    func testLocalReportPDFsKeepReviewedBytesAndCountOnlyLatestBalances() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = try StatementStore()
+        let reader = PDFReader {
+            XCTFail("Reports must not consult automatic transaction import settings")
+            return false
+        }
+        try writePDF(["Endowus\nStatement Date 31/01/2024", "Growth CPF SGD 1,200.00"], to: file)
+        let january = try await reader.report(file, kind: "endowus")
+        XCTAssertEqual(january.report.month, "2024-01")
+        XCTAssertEqual(january.report.rows.map(\.funding), ["CPF"])
+        XCTAssertEqual(january.report.rows.map(\.amount), ["1200.00"])
+        XCTAssertEqual(january.report.digest, try RustCore.digest(january.pdf))
+        XCTAssertEqual(january.report.filename, file.lastPathComponent)
+
+        try writePDF(["Endowus\nStatement Date 31/03/2024", "Growth Cash SGD 200.00\nIncome SRS SGD 500.00"], to: file)
+        var march = try await reader.report(file, kind: "endowus")
+        XCTAssertEqual(march.report.rows.map(\.funding), ["Cash", "SRS"])
+        let income = try XCTUnwrap(march.report.rows.firstIndex { $0.funding == "SRS" })
+        march.report.rows[income].included = false
+        _ = try await store.saveReport(march.report, pdf: march.pdf)
+        let portfolio = try await store.saveReport(january.report, pdf: january.pdf)
+        XCTAssertEqual(portfolio.reports?.months, ["2024-03", "2024-01"])
+        XCTAssertTrue(portfolio.reports?.missing.contains("2024-02") == true)
+        XCTAssertEqual(portfolio.reports?.endowus?.month, "2024-03")
+        XCTAssertEqual(portfolio.brokerTotal, 20000)
+        XCTAssertEqual(portfolio.total, 20000)
+        let original = try await store.reportPDF(kind: "endowus", month: january.report.month)
+        XCTAssertEqual(original, january.pdf)
+        let saved = try await store.report(kind: "endowus", month: march.report.month)
+        XCTAssertEqual(saved.rows.map(\.included), [true, false])
+        do {
+            _ = try await store.saveReport(saved, pdf: january.pdf)
+            XCTFail("A report must keep its matching PDF")
+        } catch is CoreError {}
+
+        try writePDF(["CPF\nStatement Date 31/03/2024", "Ordinary Account 80.00\nSpecial Account 10.00\nMediSave Account 5.00"], to: file)
+        let cpf = try await reader.report(file, kind: "cpf")
+        XCTAssertEqual(cpf.report.rows.map(\.amount), ["80.00", "10.00", "5.00"])
+        let combined = try await store.saveReport(cpf.report, pdf: cpf.pdf)
+        XCTAssertEqual(combined.total, 29500)
+        XCTAssertEqual(combined.brokerTotal, 20000)
+        let missing = try await store.portfolio(.base("USD"))
+        XCTAssertEqual(missing.foreignCurrencies, ["SGD"])
+        XCTAssertEqual(missing.missingValueCount, 2)
+        let previous = try await store.removeReport(kind: "endowus", month: "2024-03")
+        XCTAssertEqual(previous.reports?.endowus?.total, 120000)
+        let statements = try await store.all()
+        XCTAssertTrue(statements.isEmpty)
+    }
+
     func testPreviewUsesPageOneAndChecksIdentityBeforeExtraction() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

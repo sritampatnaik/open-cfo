@@ -17,6 +17,8 @@ struct NetWorthView: View {
     let library: Library
     @Environment(\.openSettings) private var openSettings
     @State private var editing: Editor?
+    @State private var showingCPF = false
+    @State private var endowusExpanded = true
     @State private var refreshing: String?
     @State private var error: String?
 
@@ -25,23 +27,25 @@ struct NetWorthView: View {
             if let p = library.portfolio {
                 VStack(alignment: .leading, spacing: 22) {
                     summary(p)
-                    HStack(spacing: 10) {
-                        Button("Add stock", systemImage: "plus") {
-                            editing = .position(Position(.stock, currency: "USD"))
-                        }.buttonStyle(CapsuleAction(prominent: true))
-                        Button("Add savings") { editing = .position(Position(.savings, currency: p.base)) }
-                        Button("Add debt") { editing = .position(Position(.debt, currency: p.base)) }
-                        Spacer()
-                        Button("US prices", systemImage: "arrow.triangle.2.circlepath") { editing = .prices }
-                            .help("Manage optional Finnhub quotes")
-                    }.buttonStyle(CapsuleAction())
-                    if p.items.isEmpty && p.brokers.isEmpty {
-                        ContentUnavailableView("Track your first balance", systemImage: "chart.pie",
-                            description: Text("Add shares and savings or connect a brokerage, then subtract any debt. Statement transactions don’t change these balances."))
-                            .padding(.vertical, 24).frame(maxWidth: .infinity).paperCard()
+                    actions(p)
+                    if p.items.isEmpty && p.brokers.isEmpty && p.reports?.endowus == nil && p.reports?.cpf == nil {
+                        Text("Add a balance or set up a brokerage below. Bank and card transactions don’t change Net Worth.")
+                            .font(.callout).foregroundStyle(Color.muted)
                     }
-                    if !p.providers.isEmpty || !p.brokers.isEmpty {
+                    if !p.providers.isEmpty || !p.brokers.isEmpty || p.reports != nil {
                         brokerages(p)
+                    }
+                    if let cpf = p.reports?.cpf {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack {
+                                Text("CPF").font(.system(size: 17, weight: .medium))
+                                Text("As of \(monthLabel(cpf.month))").font(.callout).foregroundStyle(Color.muted)
+                                Spacer()
+                                reportValue(cpf, base: p.base)
+                                Button("Edit") { showingCPF = true }.buttonStyle(CapsuleAction())
+                            }
+                            reportRows(cpf)
+                        }.padding(16).paperCard()
                     }
                     let foreign = p.foreignCurrencies
                     if !foreign.isEmpty {
@@ -80,6 +84,7 @@ struct NetWorthView: View {
                         editing = nil
                     }
                 }
+                .sheet(isPresented: $showingCPF) { ReportSheet(library: library, source: .cpf) }
             } else if error == nil {
                 ProgressView().padding()
             } else {
@@ -95,6 +100,25 @@ struct NetWorthView: View {
     private func load(_ change: PortfolioChange? = nil) async {
         do { try await library.loadPortfolio(change) }
         catch { self.error = error.localizedDescription }
+    }
+
+    private func actions(_ p: Portfolio) -> some View {
+        HStack(spacing: 8) {
+            Button("Add stock", systemImage: "plus") {
+                editing = .position(Position(.stock, currency: "USD"))
+            }.buttonStyle(CapsuleAction(prominent: true))
+            Button("Add savings") { editing = .position(Position(.savings, currency: p.base)) }
+            Button("Add debt") { editing = .position(Position(.debt, currency: p.base)) }
+            if p.reports != nil && p.reports?.cpf == nil {
+                Button("Add CPF") { showingCPF = true }
+            }
+            Spacer(minLength: 0)
+            ViewThatFits(in: .horizontal) {
+                Button("US prices", systemImage: "arrow.triangle.2.circlepath") { editing = .prices }.fixedSize()
+                Button("US prices", systemImage: "arrow.triangle.2.circlepath") { editing = .prices }
+                    .labelStyle(.iconOnly).buttonStyle(CapsuleAction(iconOnly: true))
+            }.help("Manage optional Finnhub quotes")
+        }.buttonStyle(CapsuleAction())
     }
 
     private func summary(_ p: Portfolio) -> some View {
@@ -113,13 +137,24 @@ struct NetWorthView: View {
                     .foregroundStyle(Color.outgoing).font(.callout)
             }
             Divider()
-            HStack(spacing: 12) {
-                metric("Stocks", cents: p.stocks, base: p.base, color: .action)
-                metric("Brokerages", cents: p.brokerTotal, base: p.base, color: .ledger(0x8480CF, 0xC3BAF5))
-                metric("Savings", cents: p.savings, base: p.base, color: .incoming)
-                metric("Debt", cents: -p.debts, base: p.base, color: .outgoing)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { metrics(p) }
+                    .frame(minWidth: p.reports?.cpf == nil ? 412 : 530)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 14) {
+                    metrics(p)
+                }
             }
         }.padding(22).paperCard()
+    }
+
+    @ViewBuilder private func metrics(_ p: Portfolio) -> some View {
+        metric("Stocks", cents: p.stocks, base: p.base, color: .action)
+        metric("Brokerages", cents: p.brokerTotal, base: p.base, color: .ledger(0x8480CF, 0xC3BAF5))
+        metric("Savings", cents: p.savings, base: p.base, color: .incoming)
+        if let cpf = p.reports?.cpf {
+            metric("CPF", cents: cpf.value, base: p.base, color: .ledger(0x3181A5, 0x74CCF1))
+        }
+        metric("Debt", cents: -p.debts, base: p.base, color: .outgoing)
     }
 
     private func brokerages(_ p: Portfolio) -> some View {
@@ -128,17 +163,41 @@ struct NetWorthView: View {
                 Label("Brokerages", systemImage: "building.columns")
                     .font(.system(size: 17, weight: .medium))
                 Spacer()
-                Button(p.brokers.isEmpty ? "Connect brokerage" : "Manage & refresh", systemImage: "gearshape") {
-                    library.settingsTab = .brokerages
-                    openSettings()
-                }.buttonStyle(CapsuleAction())
+                if !p.brokers.isEmpty || p.reports?.endowus != nil {
+                    Button("Manage brokerages", systemImage: "gearshape") {
+                        library.settingsTab = .brokerages
+                        openSettings()
+                    }.buttonStyle(CapsuleAction())
+                }
+            }
+            if let endowus = p.reports?.endowus {
+                Divider()
+                DisclosureGroup(isExpanded: $endowusExpanded) {
+                    reportRows(endowus).padding(.top, 10)
+                } label: {
+                    HStack(spacing: 10) {
+                        BrokerLogo(provider: "endowus", size: 32)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Endowus").fontWeight(.medium)
+                            Text(monthLabel(endowus.month)).font(.callout).foregroundStyle(Color.muted)
+                        }
+                        Spacer()
+                        reportValue(endowus, base: p.base)
+                    }
+                }
+            } else if p.reports != nil {
+                setupRow(provider: "endowus", name: "Endowus", action: "Upload PDF in Settings")
+            }
+            ForEach(p.providers.filter { provider in !p.brokers.contains { $0.provider == provider.id } }) { provider in
+                setupRow(provider: provider.id, name: provider.name, action: "Connect")
             }
             ForEach(p.brokers) { broker in
                 Divider()
                 DisclosureGroup {
                     brokerDetails(broker)
                 } label: {
-                    HStack {
+                    HStack(spacing: 10) {
+                        BrokerLogo(provider: broker.provider, size: 32)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(p.providers.first { $0.id == broker.provider }?.name ?? broker.provider)
                                 .fontWeight(.medium)
@@ -164,6 +223,54 @@ struct NetWorthView: View {
                 }
             }
         }.padding(16).paperCard()
+    }
+
+    @ViewBuilder private func setupRow(provider: String, name: String, action: String) -> some View {
+        Divider()
+        HStack(spacing: 10) {
+            BrokerLogo(provider: provider, size: 32)
+            Text(name).fontWeight(.medium)
+            Spacer()
+            Button(action, systemImage: "arrow.up.right") {
+                library.settingsTab = .brokerages
+                openSettings()
+            }.buttonStyle(.link).help("Open Brokerage settings")
+        }
+    }
+
+    private func reportValue(_ report: Report, base: String) -> some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            Text(money(Decimal(report.total) / 100, "SGD")).font(.body.weight(.medium))
+            if !report.rows.contains(where: \.included) {
+                Text("Excluded from total").foregroundStyle(Color.muted)
+            } else if let value = report.value {
+                if base != "SGD" {
+                    Text("In total: \(money(Decimal(value) / 100, base))").foregroundStyle(Color.muted)
+                }
+            } else {
+                Button("Set SGD rate") { editing = .rate("SGD") }.buttonStyle(.link)
+            }
+        }.font(.callout).monospacedDigit()
+    }
+
+    private func reportRows(_ report: Report) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            ForEach(report.rows) { row in
+                HStack(spacing: 10) {
+                    Text(row.name).lineLimit(2).help(row.name)
+                    if !row.funding.isEmpty {
+                        Text(row.funding).font(.caption.weight(.medium))
+                            .padding(.horizontal, 7).padding(.vertical, 3).background(Color.highlight, in: Capsule())
+                    }
+                    Spacer()
+                    if !row.included { Text("Excluded").font(.callout) }
+                    if let cents = Entry.parseCents(row.amount) {
+                        Text(money(Decimal(cents) / 100, "SGD")).monospacedDigit().fixedSize()
+                    }
+                }.foregroundStyle(row.included ? Color.ink : Color.muted)
+            }
+        }
     }
 
     private func brokerDetails(_ broker: BrokerSnapshot) -> some View {
@@ -204,13 +311,13 @@ struct NetWorthView: View {
         }.monospacedDigit().padding(.top, 10)
     }
 
-    private func metric(_ label: String, cents: Int64, base: String, color: Color) -> some View {
+    private func metric(_ label: String, cents: Int64?, base: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Circle().fill(color).frame(width: 7, height: 7)
                 Text(label).foregroundStyle(Color.muted)
             }
-            Text(money(Decimal(cents) / 100, base)).font(.system(size: 17, weight: .medium))
+            Text(cents.map { money(Decimal($0) / 100, base) } ?? "—").font(.system(size: 17, weight: .medium))
                 .lineLimit(1).minimumScaleFactor(0.5)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

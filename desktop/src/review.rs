@@ -1,7 +1,9 @@
 use crate::import::{Batch, filename, read_pdf};
 use crate::style::{self, ERROR};
 use eframe::egui::{self, CentralPanel, ComboBox, Label, RichText, ScrollArea, TextEdit, Ui};
-use open_cfo_core::{AccountKind, Entry, ParseResult, Statement, Store, month_bounds, parse_cents};
+use open_cfo_core::{
+    AccountKind, Entry, ParseResult, Statement, Store, ai::Provider, month_bounds, parse_cents,
+};
 use std::path::PathBuf;
 
 pub enum Decision {
@@ -79,7 +81,7 @@ pub struct Review {
     editing: Option<usize>,
     reveal_row: Option<usize>,
     confirm_remove: bool,
-    automatic: bool,
+    provider: Option<Provider>,
 }
 
 impl Review {
@@ -100,11 +102,15 @@ impl Review {
             editing: Some(index),
             reveal_row: row,
             confirm_remove: false,
-            automatic: false,
+            provider: None,
         }
     }
 
-    pub fn import(paths: Vec<PathBuf>, reader: Batch<ParseResult>, automatic: bool) -> Self {
+    pub fn import(
+        paths: Vec<PathBuf>,
+        reader: Batch<ParseResult>,
+        provider: Option<Provider>,
+    ) -> Self {
         let items = paths
             .into_iter()
             .map(|path| Item {
@@ -119,7 +125,7 @@ impl Review {
             editing: None,
             reveal_row: None,
             confirm_remove: false,
-            automatic,
+            provider,
         }
     }
 
@@ -238,11 +244,11 @@ impl Review {
                         Status::Waiting => {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                ui.weak(if self.automatic {
-                                    "Extracting with OpenAI…"
+                                if let Some(provider) = self.provider {
+                                    ui.weak(format!("Processing transactions with {provider}…"));
                                 } else {
-                                    "Reading PDFs on this device…"
-                                });
+                                    ui.weak("Reading PDFs on this device…");
+                                }
                             });
                         }
                         Status::Failed(error) => {
@@ -381,8 +387,10 @@ impl Draft {
                         }
                     });
             });
-            field(ui, "Currency", &mut s.currency, 87.0);
-            s.currency.make_ascii_uppercase();
+            ui.vertical(|ui| {
+                ui.weak("Currency");
+                style::currency_picker(ui, &mut s.currency);
+            });
         });
         ui.horizontal(|ui| {
             ui.weak("Statement month");
@@ -515,6 +523,7 @@ fn saved_statement_opens_in_month_editor_without_rewriting_its_dates() {
     let mut statement = open_cfo_core::parse("", "saved.pdf", "synthetic").statement;
     statement.start = "2026-01-15".into();
     statement.end = "2026-02-14".into();
+    statement.currency = "ZZZ".into();
     statement
         .entries
         .push(Entry::new("2026-01-21".into(), "Cafe".into(), -900));
@@ -525,6 +534,8 @@ fn saved_statement_opens_in_month_editor_without_rewriting_its_dates() {
         &ctx,
         &[
             "Edit statement",
+            "Currency",
+            "ZZZ",
             "Statement month",
             "February",
             "2026",

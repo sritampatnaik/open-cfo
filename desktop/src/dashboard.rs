@@ -198,7 +198,7 @@ impl Dashboard {
                                 .size(32.0),
                         );
                         ui.label("Choose one or more bank or credit card PDFs.");
-                        ui.weak("Confirm the months, then review transactions before saving on this device.");
+                        ui.weak("Confirm months and currencies, then review transactions before saving on this device.");
                         ui.add_space(12.0);
                         if ui.add(style::primary("+  Import PDFs")).clicked() {
                             action = Action::Import;

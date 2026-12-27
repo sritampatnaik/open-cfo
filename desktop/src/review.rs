@@ -2,7 +2,8 @@ use crate::import::{Batch, filename, read_pdf};
 use crate::style::{self, ERROR};
 use eframe::egui::{self, CentralPanel, ComboBox, Label, RichText, ScrollArea, TextEdit, Ui};
 use open_cfo_core::{
-    AccountKind, Entry, ParseResult, Statement, Store, ai::Provider, month_bounds, parse_cents,
+    AccountKind, Direction, Entry, ParseResult, Statement, Store, ai::Provider, month_bounds,
+    parse_cents,
 };
 use std::path::PathBuf;
 
@@ -18,6 +19,7 @@ struct Draft {
     month: style::MonthChoice,
     // Keep incomplete keystrokes, e.g. "-" or "9.", separate from the validated amount.
     amounts: Vec<String>,
+    filter: Option<Direction>,
     warnings: Vec<String>,
     included: bool,
     duplicate: Option<String>,
@@ -35,6 +37,7 @@ impl Draft {
             month: style::MonthChoice::new(statement.month()),
             statement,
             amounts,
+            filter: None,
             warnings,
             included: true,
             duplicate: None,
@@ -420,24 +423,93 @@ impl Draft {
                     }
                 });
         }
-        ui.separator();
-        let mut added = false;
+        let mut reset_scroll = false;
         ui.horizontal(|ui| {
-            ui.heading("Transactions");
-            style::count(ui, s.entries.len());
+            style::caption(
+                ui,
+                "Negative amounts are outflows. Totals exclude transfers.",
+            );
             style::right(ui, |ui| {
                 if ui.button("+  Add row").clicked() {
                     s.entries
                         .insert(0, Entry::new(s.end.clone(), String::new(), 0));
                     self.amounts.insert(0, String::new());
-                    added = true;
+                    self.filter = None;
+                    reset_scroll = true;
                 }
             });
         });
-        if s.entries.is_empty() {
-            ui.weak("No transactions found. Add a row to record one manually.");
-        } else {
-            ui.weak("Use negative amounts for outflows. Transfers are excluded from totals.");
+        let flow = s.cash_flow();
+        let transfers = flow
+            .directions
+            .iter()
+            .filter(|d| **d == Direction::Transfer)
+            .count();
+        let incoming = egui::Color32::from_rgb(3, 133, 100);
+        ui.horizontal(|ui| {
+            let width = ui.available_width() - 3.0 * ui.spacing().item_spacing.x;
+            for (direction, title, color, fraction) in [
+                (
+                    None,
+                    format!("All rows · {}", s.entries.len()),
+                    style::ACCENT,
+                    0.18,
+                ),
+                (
+                    Some(Direction::Inflow),
+                    format!("Inflow · {}", style::money(flow.inflow, &s.currency)),
+                    incoming,
+                    0.31,
+                ),
+                (
+                    Some(Direction::Outflow),
+                    format!("Outflow · {}", style::money(flow.outflow, &s.currency)),
+                    ERROR,
+                    0.31,
+                ),
+                (
+                    Some(Direction::Transfer),
+                    format!("Transfers · {transfers}"),
+                    style::MUTED,
+                    0.20,
+                ),
+            ] {
+                let selected = self.filter == direction;
+                let button =
+                    egui::Button::selectable(selected, RichText::new(&title).color(color).strong())
+                        .right_text(())
+                        .truncate();
+                if ui
+                    .add_sized([width * fraction, 30.0], button)
+                    .on_hover_text(&title)
+                    .clicked()
+                {
+                    self.filter = if selected { None } else { direction };
+                    reset_scroll = true;
+                }
+            }
+        });
+        // Keep original indices for the parallel amount buffers and avoid
+        // removing a focused edit mid-keystroke when the sign changes.
+        let focused = ui.memory(|m| m.focused());
+        let amount_id = |entry: &Entry| egui::Id::unique(("review-amount", entry.id));
+        let indices: Vec<_> = flow
+            .directions
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &direction)| {
+                (self.filter.is_none()
+                    || self.filter == Some(direction)
+                    || focused == Some(amount_id(&s.entries[index])))
+                .then_some(index)
+            })
+            .collect();
+        if indices.is_empty() {
+            ui.weak(if s.entries.is_empty() {
+                "No transactions found. Add a row to record one manually."
+            } else {
+                "No matching transactions. Choose All rows to see the whole statement."
+            });
         }
         let mut remove = None;
         // Align both ends of the scroll range to whole rows. Otherwise focusing
@@ -454,14 +526,14 @@ impl Draft {
             .auto_shrink([false, false])
             .min_scrolled_height(height)
             .max_height(visible * stride - gap);
-        if added {
+        if reset_scroll {
             rows = rows.vertical_scroll_offset(0.0);
         } else if let Some(i) = reveal_row {
-            let last_start = s.entries.len().saturating_sub(visible as usize);
+            let last_start = indices.len().saturating_sub(visible as usize);
             rows = rows.vertical_scroll_offset(i.min(last_start) as f32 * stride);
         }
-        rows.show_rows(ui, height, s.entries.len(), |ui, range| {
-            for i in range {
+        rows.show_rows(ui, height, indices.len(), |ui, range| {
+            for &i in &indices[range] {
                 let entry = &mut s.entries[i];
                 ui.push_id(entry.id, |ui| {
                     if !entry.valid() {
@@ -487,12 +559,19 @@ impl Draft {
                         if ui
                             .add(
                                 TextEdit::singleline(text)
+                                    .id(amount_id(entry))
+                                    .text_color(match flow.directions[i] {
+                                        Direction::Inflow => incoming,
+                                        Direction::Outflow => ERROR,
+                                        _ => style::INK,
+                                    })
                                     .desired_width(103.0)
                                     .hint_text("±0.00"),
                             )
                             .changed()
                         {
                             entry.cents = parse_cents(text).unwrap_or_default();
+                            ui.ctx().request_repaint();
                         }
                         if ui.button("×").on_hover_text("Remove row").clicked() {
                             remove = Some(i);
@@ -547,6 +626,89 @@ fn saved_statement_opens_in_month_editor_without_rewriting_its_dates() {
         },
     );
     assert_eq!(review.items[0].pending(), Some(&statement));
+}
+
+#[test]
+fn filtered_review_edits_the_original_row_and_keeps_whole_statement_totals() {
+    let mut statement = open_cfo_core::parse("", "statement.pdf", "synthetic").statement;
+    statement.currency = "SGD".into();
+    statement.entries = vec![
+        Entry::new("2026-01-01".into(), "Salary".into(), 300000),
+        Entry::new("2026-01-02".into(), "Cafe".into(), -900),
+        Entry::new("2026-01-03".into(), "Credit Card Payment".into(), -5000),
+    ];
+    let ctx = egui::Context::default();
+    style::configure(&ctx);
+    let mut review = Review::edit(0, &statement, None);
+    review.editing = None;
+    let Status::Ready(draft) = &mut review.items[0].status else {
+        unreachable!()
+    };
+    draft.filter = Some(Direction::Outflow);
+    let id = |i: usize| egui::Id::unique(("review-amount", statement.entries[i].id));
+    crate::assert_minimum_ui(
+        &ctx,
+        &[
+            "All rows · 3",
+            "Inflow · SGD 3,000.00",
+            "Outflow · SGD 9.00",
+            "Transfers · 1",
+            "Cafe",
+            "-9.00",
+            "Import 1 PDF",
+        ],
+        |ui| {
+            review.show(ui, &[]);
+        },
+    );
+    assert!(ctx.read_response(id(0)).is_none());
+    assert!(ctx.read_response(id(1)).is_some());
+    assert!(ctx.read_response(id(2)).is_none());
+    ctx.memory_mut(|m| m.request_focus(id(1)));
+    let input = egui::RawInput {
+        events: vec![
+            egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            },
+            egui::Event::Text("2.50".into()),
+        ],
+        ..Default::default()
+    };
+    ctx.run_ui(input, |ui| {
+        review.show(ui, &[]);
+    })
+    .textures_delta
+    .clear();
+    let mut expected = statement.clone();
+    expected.entries[1].cents = 250;
+    assert_eq!(review.items[0].pending(), Some(&expected));
+    crate::assert_minimum_ui(
+        &ctx,
+        &[
+            "Inflow · SGD 3,002.50",
+            "Outflow · SGD 0.00",
+            "Cafe",
+            "2.50",
+        ],
+        |ui| {
+            review.show(ui, &[]);
+        },
+    );
+    ctx.memory_mut(|m| m.surrender_focus(id(1)));
+    crate::assert_minimum_ui(
+        &ctx,
+        &[
+            "No matching transactions. Choose All rows to see the whole statement.",
+            "Import 1 PDF",
+        ],
+        |ui| {
+            review.show(ui, &[]);
+        },
+    );
 }
 
 #[test]

@@ -68,7 +68,7 @@ struct ImportSheet: View {
                 Text(stage == .months ? "Step 1 of 2" : "Step 2 of 2")
                     .font(.callout.weight(.medium)).foregroundStyle(Color.muted)
                     .padding(.horizontal, 10).padding(.vertical, 5).background(Color.highlight, in: Capsule())
-            }.padding(20)
+            }.padding(.horizontal, 20).padding(.vertical, stage == .months ? 20 : 14)
             if stage == .months {
                 assignments
             } else {
@@ -77,7 +77,7 @@ struct ImportSheet: View {
         }
         .background(Color.paper).tint(Color.action)
         .frame(minWidth: stage == .months ? 790 : 850, idealWidth: stage == .months ? 840 : 940,
-               minHeight: stage == .months ? nil : 520, idealHeight: stage == .months ? nil : 610)
+               minHeight: stage == .months ? nil : 560, idealHeight: stage == .months ? nil : 650)
         .interactiveDismissDisabled()
         .task(id: stage) { await scan() }
         .sheet(item: $previewing) { draft in

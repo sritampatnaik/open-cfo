@@ -49,7 +49,7 @@ debts as positive balances. Add stocks by ticker, share count (including
 fractional shares), currency and current price per share. Edit a holding to
 change it or remove it. Combine multiple lots of the same ticker and currency.
 
-The estimate adds stock values and savings, then subtracts debt. Select the
+The estimate adds stock values, savings and included brokerage balances, then subtracts debt. Select the
 reporting currency (initially SGD). For each other currency, choose **Set rate**
 and enter the value of one foreign unit in the reporting currency. Changing
 the reporting currency clears those rates. Prices and rates are snapshots,
@@ -66,6 +66,43 @@ US stock denominated in USD. Only the ticker and authentication key go to
 Quotes can be delayed; check the displayed timestamp. A failed lookup retains
 the saved price. The free plan is for [personal use](https://finnhub.io/pricing).
 Remove the key in the same panel before uninstalling to clear the local credential.
+
+### Connect Saxo
+
+In **Settings → Brokerages**, choose **Connect** next to Saxo. The optional
+connection is for a personal, funded account held directly with Saxo. Each user
+needs their own [Saxo application](https://www.developer.saxo/openapi/appmanagement#/).
+Open CFO does not have a shared application key or a trading interface.
+
+1. Follow [Saxo’s setup guide](https://www.developer.saxo/openapi/learn/direct-clients-request-for-openapi-application-credentials-for-the-live-environ).
+   Create and test a SIM app before requesting LIVE access. Select native
+   [Authorization Code with PKCE](https://www.developer.saxo/openapi/learn/oauth-authorization-code-grant-pkce)
+   and leave trading **disabled**. Register `http://127.0.0.1/opencfo/callback`
+   without a port. Open CFO listens only on loopback, on a temporary port during sign-in.
+2. Enter only the **LIVE App Key** in Settings. Never paste a secret, password
+   or access token. Sign in on Saxo’s website in your browser, then return to Open CFO.
+3. Check **Net Worth**. The snapshot shows the combined value of all your Saxo
+   accounts, cash by currency, positions, quantities and available trading P&L.
+   Cash and positions are details of Saxo’s total, not extra assets. With
+   existing manual entries the snapshot starts excluded. Check for overlaps
+   before enabling **Include in Net Worth**. Set a rate if Saxo’s reporting
+   currency differs from yours.
+
+Use **Refresh** in Brokerages for a new snapshot. Open CFO only requests portfolio
+data on connect or refresh. A failed request keeps the last snapshot. If Saxo
+expires the session, **Reconnect** and leave the key blank to reuse it. Market
+data may be delayed. No portfolio data goes to OpenAI or Finnhub.
+
+The OS credential store holds the App Key and refresh credentials; SQLite stores
+the latest snapshot, not the tokens. **Disconnect** removes both local copies.
+Revoke access separately at Saxo. Each provider has its own credential and
+snapshot. To add another broker, register its setup metadata and read-only
+session and portfolio adapters in `core/src/broker.rs`; both desktops use that list.
+
+For a local simulation test from source, set `SAXO_SIM_APP_KEY` to the **SIM**
+App Key and run `cargo test --locked -p open-cfo-core saxo_simulation -- --ignored`.
+This opens Saxo’s simulation sign-in and verifies reads and token refresh without
+writing simulated balances or credentials to the ledger or keyring.
 
 ## Import and review
 
@@ -148,7 +185,7 @@ OpenAI imports and Finnhub quotes are separate, optional services. Enabling
 automatic imports does not enable stock lookups or send your Net Worth data.
 
 Deleting the app doesn't remove the database or saved credentials. Before
-uninstalling, remove the OpenAI key in **Settings** and the Finnhub key in
+uninstalling, disconnect brokers in **Settings → Brokerages**, remove the OpenAI key in **Settings → OpenAI** and the Finnhub key in
 **Net Worth → US prices** (**Finnhub quotes** on Windows/Linux). Then quit the
 app and remove the OpenCFO data directory above, including SQLite sidecar files.
 
@@ -178,7 +215,7 @@ tests the Swift bridge, PDFKit and detecting changes between review and import.
 Run `python3 -m http.server 8000 --directory site` and visit <http://localhost:8000>.
 The tour and demo show the Mac app with synthetic statements and portfolio
 balances. When the app changes, capture Overview, Transactions, Statements,
-Net Worth and Settings from the same build. Keep the key field empty. Replace
+Net Worth, Settings and Brokerages from the same build. Keep key fields empty. Replace
 the lossless WebP screenshots and `workspace.mp4` together, update captions
 and alt text in `site/index.html`, and bump cache versions for reused URLs.
 The site serves

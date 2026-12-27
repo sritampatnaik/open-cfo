@@ -31,7 +31,7 @@
         <p>Turn bank and card PDFs into a monthly view of your spending. Track net worth across stocks, savings and debt.</p>
         <div class="actions">
           <a class="button" id="hero-download" href="#download">Download Open CFO</a>
-          <a href="workspace.mp4?v=3" id="demo">
+          <a href="workspace.mp4?v=4" id="demo">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
               <path d="M10 8v8l6-4z" fill="currentColor"/>
@@ -43,15 +43,16 @@
     </section>
     <dialog aria-label="Open CFO on Mac">
       <form method="dialog"><button aria-label="Close demo">×</button></form>
-      <video preload="none" src="workspace.mp4?v=3" poster="overview.webp" controls muted playsinline aria-label="Follow a dining purchase back to its statement, check net worth and see where to enable optional OpenAI imports."></video>
+      <video preload="none" src="workspace.mp4?v=4" poster="overview.webp" controls muted playsinline aria-label="Follow a dining purchase back to its statement, check net worth and find OpenAI and Saxo setup in Settings."></video>
     </dialog>
     <section id="tour" aria-label="Inside Open CFO" class="wrap">
       <div class="screens" id="preview">
         <img src="overview.webp" width="1120" height="698" alt="November cash flow, spending by category and recent transactions in Open CFO for Mac">
         <img src="transaction.webp" width="1120" height="698" hidden alt="Dining transactions with a selected purchase linked to its OCBC statement">
         <img src="statement.webp" width="1120" height="698" hidden alt="November PDF statements from OCBC, UOB and DBS">
-        <img src="net-worth.webp" width="1120" height="698" hidden alt="Net Worth showing stocks, savings and debt in Singapore dollars and a manual USD exchange rate">
-        <img src="settings.webp" width="1120" height="698" hidden alt="Settings at the bottom of the sidebar and the OpenAI imports window with an empty API key field and Save &amp; enable button">
+        <img src="net-worth.webp?v=4" width="1120" height="698" hidden alt="Net Worth showing stocks, brokerages, savings and debt in Singapore dollars and a manual USD exchange rate">
+        <img src="settings.webp?v=4" width="1120" height="698" hidden alt="Settings at the bottom of the sidebar and the OpenAI imports window with an empty API key field and Save &amp; enable button">
+        <img src="brokerages.webp" width="1120" height="698" hidden alt="Brokerages in Settings showing Saxo’s read-only Connect button and setup guide">
       </div>
       <div class="switch" role="group" aria-label="Mac app screenshots" hidden>
         <button aria-pressed="true" aria-controls="preview">Overview</button>
@@ -59,6 +60,7 @@
         <button aria-pressed="false" aria-controls="preview" data-caption="Find your bank and card PDFs by the month each statement ends.">Statements</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Add stocks and savings, subtract debt and see the total in your preferred currency.">Net Worth</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Open Settings at the bottom left to save your OpenAI key once, pause AI processing or remove the key.">Settings</button>
+        <button aria-pressed="false" aria-controls="preview" data-caption="Connect a personal Saxo account in Settings → Brokerages to bring a read-only snapshot into Net Worth.">Brokerages</button>
       </div>
       <p aria-live="polite">Compare income and expenses, then see where your money went.</p>
       <a class="full-size" href="overview.webp" target="_blank" rel="noopener">View full size <span aria-hidden="true">↗</span></a>
@@ -69,7 +71,7 @@
           <h2>Local by<br>default.</h2>
           <div>
             <p>Drop in bank and card PDFs to see monthly spending. Add stock prices, savings and debts to track net worth. Both work offline without a bank login.</p>
-            <p>Two connections are optional and independent. OpenAI can process masked statement text on import. Finnhub can look up a US stock when you refresh its price. Neither needs your portfolio balances or original PDFs.</p>
+            <p>Optional connections work independently. OpenAI can process masked statement text. Finnhub can look up a US stock. Saxo can provide a read-only portfolio snapshot. Open CFO never sends that snapshot to OpenAI or Finnhub.</p>
             <a href="https://github.com/sritampatnaik/open-cfo#storage-and-tests">See how storage works <span aria-hidden="true">↗</span></a>
           </div>
         </div>
@@ -83,7 +85,7 @@
           </details>
           <details>
             <summary>Where do I add my OpenAI key?</summary>
-            <p>Open <a href="settings.webp" target="_blank" rel="noopener">Settings at the bottom of the sidebar</a> (⌘, on Mac). Enter your OpenAI API key and choose Save &amp; enable. New imports run automatically. Pause OpenAI there before selecting any PDFs you want to process entirely offline.</p>
+            <p>Open <a href="settings.webp?v=4" target="_blank" rel="noopener">Settings at the bottom of the sidebar</a> (⌘, on Mac). In OpenAI, enter your API key and choose Save &amp; enable. New imports run automatically. Pause OpenAI there before selecting any PDFs you want to process entirely offline.</p>
           </details>
           <details>
             <summary>What does OpenAI receive?</summary>
@@ -99,7 +101,11 @@
           </details>
           <details>
             <summary>How is net worth calculated?</summary>
-            <p>Enter each ticker, share count and current price. Open CFO adds the value of your shares and savings, then subtracts debt. You set exchange rates for other currencies. Missing prices or rates are flagged and excluded from the partial total. Monthly transactions aren’t added to your balances.</p>
+            <p>Open CFO adds the value of your shares, savings and included brokerage balances, then subtracts debt. You set exchange rates for other currencies. Missing prices or rates are flagged and excluded from the partial total. Monthly transactions aren’t added to your balances.</p>
+          </details>
+          <details>
+            <summary>How do I connect Saxo?</summary>
+            <p>Open Settings → Brokerages and choose Connect next to Saxo. You’ll need your own <a href="https://github.com/sritampatnaik/open-cfo#connect-saxo">read-only Saxo LIVE app</a>. Sign in with Saxo in your browser. Refresh the snapshot when you want an update. If you already track holdings manually, check for duplicates before switching on Include in Net Worth.</p>
           </details>
           <details>
             <summary>Can I refresh stock prices?</summary>

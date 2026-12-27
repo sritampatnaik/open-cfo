@@ -6,6 +6,7 @@ struct AISettingsPane: View {
     let models: AIModels
     @Binding var draft: AISettings
     @Binding var busy: Bool
+    @FocusState private var keyFocused: Bool
     @State private var confirmOpenAI = false
     @State private var error: String?
 
@@ -30,11 +31,12 @@ struct AISettingsPane: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         modelCard {
+                            keyFocused = true
                             withAnimation { scroll.scrollTo("key", anchor: .bottom) }
                         }
                         CategoryContext(rules: $draft.rules)
                         if draft.provider == .openai || library.openAIMode != .off {
-                            OpenAISettings(library: library, busy: $busy).id("key")
+                            OpenAISettings(library: library, busy: $busy, keyFocused: $keyFocused).id("key")
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)

@@ -4,6 +4,7 @@ import SwiftUI
 struct OpenAISettings: View {
     let library: Library
     @Binding var busy: Bool
+    @FocusState.Binding var keyFocused: Bool
     @State private var key = ""
     @State private var error: String?
     @State private var confirmRemoval = false
@@ -24,7 +25,7 @@ struct OpenAISettings: View {
                  : "Key changes apply immediately to saved settings. Enabling may send masked statement text and matching rules to OpenAI.")
                 .font(.callout).foregroundStyle(Color.muted)
             SecureField(configured ? "Enter a replacement key" : "sk-…", text: $key)
-                .textFieldStyle(.roundedBorder).accessibilityLabel("OpenAI API key")
+                .focused($keyFocused).textFieldStyle(.roundedBorder).accessibilityLabel("OpenAI API key")
             HStack {
                 Label(configured ? "Key saved in macOS Keychain" : "Stored securely in macOS Keychain",
                       systemImage: "lock").foregroundStyle(.secondary).font(.callout)

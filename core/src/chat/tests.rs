@@ -83,6 +83,24 @@ fn scoped_answers_respect_posting_dates_transfers_refunds_and_missing_months() {
     let compare = db.chat(ask("Compare with last month")).unwrap();
     assert!(compare.text.contains("2.60 less"));
     assert!(compare.lines[1].contains("Dec 2025"));
+    assert!(
+        compare
+            .lines
+            .iter()
+            .any(|s| s.contains("Transport") && s.contains("20.30 less"))
+    );
+    assert_eq!(
+        db.chat(ask("Did I spend more than last month?"))
+            .unwrap()
+            .text,
+        compare.text
+    );
+    assert!(
+        db.chat(ask("How much did I pay at Cafe?"))
+            .unwrap()
+            .text
+            .contains("12.50")
+    );
     let missing = db
         .chat(ask("How much did I spend in November 2025?"))
         .unwrap();

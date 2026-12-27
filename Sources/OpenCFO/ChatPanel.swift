@@ -36,6 +36,9 @@ struct ChatPanel: View {
         .background(Color.sidebar)
         .overlay(alignment: .leading) { Color.rule.frame(width: 1) }
         .onAppear { composing = true }
+        .onChange(of: chat.applying) { _, applying in
+            if !applying { composing = true }
+        }
     }
 
     private var header: some View {
@@ -134,7 +137,10 @@ struct ChatPanel: View {
                 if chat.canApply, chat.messages.last?.id == message.id {
                     HStack {
                         Spacer()
-                        Button("Cancel") { chat.cancel(message.id) }.buttonStyle(CapsuleAction())
+                        Button("Cancel") {
+                            chat.cancel(message.id)
+                            composing = true
+                        }.buttonStyle(CapsuleAction())
                         Button("Apply") { chat.apply(message.id, in: library) }
                             .buttonStyle(CapsuleAction(prominent: true))
                     }

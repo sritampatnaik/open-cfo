@@ -234,10 +234,15 @@ impl Store {
 
 fn breakdown(summary: &MonthSummary, filter: &Filter, action: Action) -> Reply {
     let mut reply = Reply::say(format!(
-        "{}\nYou spent {} across {} categories.",
+        "{}\nYou spent {} across {} {}.",
         filter.description(),
         money(summary.outflow),
-        summary.spending.len()
+        summary.spending.len(),
+        if summary.spending.len() == 1 {
+            "category"
+        } else {
+            "categories"
+        }
     ));
     if action == Action::Summary {
         reply.text = format!(
@@ -365,9 +370,9 @@ fn compare(statements: &[Statement], filter: &Filter, rows: &[Entry]) -> Result<
         changes.sort_by_key(|(_, delta)| std::cmp::Reverse(delta.abs()));
         for (category, delta) in changes.into_iter().take(4) {
             reply.lines.push(format!(
-                "{category}   {}{}",
-                if delta > 0 { "+" } else { "" },
-                money(delta)
+                "{category}   {} {}",
+                money(delta.abs()),
+                if delta > 0 { "more" } else { "less" }
             ));
         }
     }

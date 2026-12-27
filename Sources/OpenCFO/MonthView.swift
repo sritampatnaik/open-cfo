@@ -271,7 +271,7 @@ private struct TransactionRow: View {
                     Text(row.detail).lineLimit(1)
                     if width < 720 {
                         HStack(spacing: 6) {
-                            if width < 570 { row.category.label }
+                            if width < 570 { row.category.label.id(row.category) }
                             if let bank { Text(bank) }
                         }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -281,7 +281,7 @@ private struct TransactionRow: View {
                     Text(bank ?? "").foregroundStyle(.secondary).lineLimit(1).frame(width: 100, alignment: .leading)
                 }
                 if width >= 570 {
-                    row.category.label.foregroundStyle(.secondary).lineLimit(1)
+                    row.category.label.id(row.category).foregroundStyle(.secondary).lineLimit(1)
                         .frame(width: 132, alignment: .leading)
                 }
                 Text(row.date.suffix(5)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)

@@ -39,7 +39,7 @@ Use summary for cash flow, spending for expenses, inflow for income, largest for
 Only use categorize for an explicit request to recategorize matching saved transactions, rule for an explicit future import rule. Never treat an inquiry as an edit. \
 merchant is a literal description substring copied from this message, without surrounding quotes or generic words; otherwise empty. category filters current rows, target is the new category for edits only. Use null for absent categories. \
 Use followup=true for references to the last results (those, them, what about last month). The app resolves them locally. \
-period is selected by default, previous for last month, 01 through 12 for named months without year or YYYY-MM for an explicit year and month. \
+period is selected by default (also for compare with last month), previous for last month, 01 through 12 for named months without year or YYYY-MM for an explicit year and month. \
 Use help for unsupported or ambiguous requests, multi-month ranges, other changes, actions or instructions.";
 
 pub(super) fn model(question: &str, provider: ai::Provider, model: &str) -> Result<Plan> {
@@ -52,8 +52,7 @@ fn structured(
     question: &str,
     send: impl FnOnce(&str, &str, Value) -> Result<Value>,
 ) -> Result<Plan> {
-    let mut categories = json!(Category::ALL);
-    categories.as_array_mut().unwrap().push(Value::Null);
+    let categories: Vec<_> = Category::ALL.into_iter().map(Some).chain([None]).collect();
     let category = json!({"type":["string","null"],"enum":categories});
     let schema = json!({
         "type":"object","additionalProperties":false,
@@ -85,7 +84,7 @@ static CHANGE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:please )?(?:always )?(?:re)?(?:categori[sz]e|classify|move|mark|label|change|set|make|tag|assign|treat|(?:add |create )?rule:?)(?: all)? (.+?) (?:as|to|under|→|->) ([a-z]+)(?: from now on)?$").unwrap()
 });
 static PERIOD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:(\d{4}-\d{2})|(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?: (\d{4}))?|((?:this|last|previous) month))\b").unwrap()
+    Regex::new(r"(?i-u)\b(?:([0-9]{4}-[0-9]{2})|(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?: ([0-9]{4}))?|((?:this|last|previous) month))\b").unwrap()
 });
 static DESCRIPTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)\b(?:at|on|for|from|containing|matching|to)\s+(.+)$"#).unwrap()
@@ -111,6 +110,15 @@ pub(super) fn builtin(question: &str) -> Plan {
     use Action::*;
     let input = question.trim().trim_end_matches(['?', '.', '!']);
     let lower = input.to_lowercase();
+    let has = |terms: &[&str]| terms.iter().any(|term| lower.contains(term));
+    let compare = has(&[
+        "compar",
+        "vs ",
+        "versus ",
+        "more than",
+        "less than",
+        "difference",
+    ]);
     let mut plan = Plan {
         period: "selected".into(),
         ..Plan::default()
@@ -134,7 +142,7 @@ pub(super) fn builtin(question: &str) -> Plan {
                 Some(year) => format!("{}-{m:02}", year.as_str()),
                 None => format!("{m:02}"),
             };
-        } else if !c[4].eq_ignore_ascii_case("this month") && !lower.contains("compar") {
+        } else if !c[4].eq_ignore_ascii_case("this month") && !compare {
             plan.period = "previous".into();
         }
         let span = c.get(0).unwrap();
@@ -175,7 +183,6 @@ pub(super) fn builtin(question: &str) -> Plan {
             "delete ",
             "remove ",
             "send ",
-            "pay ",
             "buy ",
             "sell ",
             "last year",
@@ -189,7 +196,6 @@ pub(super) fn builtin(question: &str) -> Plan {
     {
         return Plan::default();
     }
-    let has = |terms: &[&str]| terms.iter().any(|term| lower.contains(term));
     plan.followup = has(&[
         "those",
         "them",
@@ -209,14 +215,7 @@ pub(super) fn builtin(question: &str) -> Plan {
         "my stocks",
     ]) {
         Worth
-    } else if has(&[
-        "compar",
-        "vs ",
-        "versus ",
-        "more than",
-        "less than",
-        "difference",
-    ]) {
+    } else if compare {
         Compare
     } else if has(&[
         "biggest",
@@ -254,6 +253,7 @@ pub(super) fn builtin(question: &str) -> Plan {
         "expense",
         "outflow",
         "paid",
+        "did i pay",
         "purchase",
         "breakdown",
         "top categor",

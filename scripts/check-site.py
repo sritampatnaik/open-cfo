@@ -21,6 +21,11 @@ class Page(HTMLParser):
         self.links = []
         self.ids = set()
         self.downloads = {}
+        self.screens = []
+        self.in_preview = False
+        self.switches = []
+        self.demo = None
+        self.video = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -28,7 +33,21 @@ class Page(HTMLParser):
             self.ids.add(attrs["id"])
         if tag == "a" and "download" in attrs:
             self.downloads[attrs["id"]] = attrs["href"]
+        if tag == "div" and attrs.get("id") == "preview":
+            self.in_preview = True
+        if tag == "img" and self.in_preview:
+            self.screens.append(attrs)
+        if tag == "button" and attrs.get("aria-controls") == "preview":
+            self.switches.append(attrs)
+        if attrs.get("id") == "demo":
+            self.demo = attrs["href"]
+        if tag == "video":
+            self.video = attrs["src"]
         self.links.extend(attrs[key] for key in ("href", "src", "poster") if key in attrs)
+
+    def handle_endtag(self, tag):
+        if tag == "div":
+            self.in_preview = False
 
 
 def check_archive(path, executable, magic):
@@ -48,6 +67,15 @@ def check_archive(path, executable, magic):
 
 page = Page()
 page.feed((SITE / "index.html").read_text())
+if not page.demo or page.demo != page.video:
+    raise ValueError("Watch demo and the video player must use the same clip")
+if not page.screens or len(page.screens) != len(page.switches):
+    raise ValueError("Each tour screenshot needs a matching control")
+for index, (screen, button) in enumerate(zip(page.screens, page.switches)):
+    if not screen.get("alt") or (index and not button.get("data-caption")):
+        raise ValueError(f"Missing tour description for {screen['src']}")
+    if ("hidden" in screen) != (index > 0) or button.get("aria-pressed") != ("false" if index else "true"):
+        raise ValueError(f"Incorrect initial tour selection for {screen['src']}")
 checksums = []
 for platform, (name, executable, magic) in PACKAGES.items():
     if page.downloads.get(platform) != f"downloads/{name}":

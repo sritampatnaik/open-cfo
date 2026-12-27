@@ -29,18 +29,16 @@ const controls = document.querySelector(".switch");
 const buttons = controls.querySelectorAll("button");
 const screens = document.querySelectorAll(".screens img");
 const caption = document.querySelector("#tour p");
-const captions = [
-  caption.textContent,
-  "Filter by category and trace a purchase back to its original statement.",
-  "Find your bank and card PDFs by the month each statement ends.",
-];
+const overviewCaption = caption.textContent;
+const fullSize = document.querySelector("#tour .full-size");
 buttons.forEach((button, selected) => {
   button.addEventListener("click", () => {
     buttons.forEach((option, index) => {
       option.setAttribute("aria-pressed", String(index === selected));
       screens[index].hidden = index !== selected;
     });
-    caption.textContent = captions[selected];
+    caption.textContent = button.dataset.caption || overviewCaption;
+    fullSize.href = screens[selected].src;
   });
 });
 controls.hidden = false;

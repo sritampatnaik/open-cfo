@@ -176,14 +176,19 @@ tests the Swift bridge, PDFKit and detecting changes between review and import.
 ## Landing page
 
 Run `python3 -m http.server 8000 --directory site` and visit <http://localhost:8000>.
-The video and stills show the Mac app with a synthetic ledger. The site serves
+The tour and demo show the Mac app with synthetic statements and portfolio
+balances. When the app changes, capture Overview, Transactions, Statements,
+Net Worth and Settings from the same build. Keep the key field empty. Replace
+the lossless WebP screenshots and `workspace.mp4` together, update captions
+and alt text in `site/index.html`, and bump cache versions for reused URLs.
+The site serves
 Inter locally (OFL notice in [site/fonts](site/fonts)).
 The [platform icons](site/icons.svg) are adapted from
 [OpenBoard](https://github.com/igorsyrbu/openboard) under its [MIT license](site/OpenBoard-LICENSE.txt).
 
 Download archives are generated, not committed. For a full local preview, copy
 the three archives from the `download-*` workflow artifacts into `site/downloads/`
-and run `python3 scripts/check-site.py`. This verifies the links and executables
+and run `python3 scripts/check-site.py`. This verifies the tour controls, links and executables
 and writes the checksum list. To make an archive locally, use the corresponding
 release build above (for the portable app, `cargo build --release --locked -p open-cfo-desktop`),
 then `python3 scripts/package.py <mac|windows|linux> <path-to-executable>`.

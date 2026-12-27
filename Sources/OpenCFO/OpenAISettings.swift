@@ -8,9 +8,25 @@ struct OpenAISettings: View {
     @State private var key = ""
     @State private var error: String?
     @State private var confirmRemoval = false
+    @State private var confirmSharing = false
+    @State private var resuming = false
 
     private var enabled: Bool { library.openAIMode == .enabled }
     private var configured: Bool { library.openAIMode != .off }
+    private var savedChat: ChatModel { library.aiSettings?.chatModel(mode: .enabled) ?? .local }
+
+    private var disclosure: String {
+        let imports = library.aiSettings?.activeProvider(mode: .enabled) == .openai
+        guard imports || savedChat.provider == .openai else {
+            return "No saved tasks use OpenAI. This key stays unused until you save an OpenAI model."
+        }
+        return [
+            "Key changes apply immediately to saved OpenAI tasks. Pausing switches those tasks to built-in tools.",
+            imports ? "Imports may send date labels, masked statement text and matching rules." : nil,
+            savedChat.provider == .openai ? "Chat: \(savedChat.disclosure)" : nil,
+            "API charges apply."
+        ].compactMap { $0 }.joined(separator: " ")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -20,10 +36,7 @@ struct OpenAISettings: View {
                 Label(enabled ? "Enabled" : configured ? "Paused" : "No key", systemImage: "key")
                     .font(.callout).foregroundStyle(Color.muted)
             }
-            Text(library.aiSettings?.provider == .ollama
-                 ? "Ollama is the saved provider. This key stays unused until you save OpenAI as your provider."
-                 : "Key changes apply immediately to saved OpenAI tasks. Imports may send masked statement text and matching rules. Chat sends only your new prompt. Pausing switches both to built-in tools.")
-                .font(.callout).foregroundStyle(Color.muted)
+            Text(disclosure).font(.callout).foregroundStyle(Color.muted)
             SecureField(configured ? "Enter a replacement key" : "sk-…", text: $key)
                 .focused($keyFocused).textFieldStyle(.roundedBorder).accessibilityLabel("OpenAI API key")
             HStack {
@@ -40,10 +53,11 @@ struct OpenAISettings: View {
                 }
                 Spacer()
                 if configured {
-                    Button(enabled ? "Pause" : "Resume") { update(enabled ? .pause : .resume) }
-                        .buttonStyle(CapsuleAction())
+                    Button(enabled ? "Pause" : "Resume") {
+                        if enabled { update(.pause) } else { enable(resume: true) }
+                    }.buttonStyle(CapsuleAction())
                 }
-                Button(configured ? "Replace & enable" : "Save & enable") { update(.save(key)) }
+                Button(configured ? "Replace & enable" : "Save & enable") { enable(resume: false) }
                     .buttonStyle(CapsuleAction(prominent: true, disabledOpacity: 0.68))
                     .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -55,6 +69,21 @@ struct OpenAISettings: View {
             Button("Remove key", role: .destructive) { update(.remove) }
         } message: {
             Text("Imports and chat won’t use OpenAI. This won’t revoke your key at OpenAI or change Ollama settings.")
+        }
+        .alert("Enable OpenAI with summary sharing?", isPresented: $confirmSharing) {
+            Button("Cancel", role: .cancel) {}
+            Button("Enable & allow sharing") { update(resuming ? .resume : .save(key)) }
+        } message: {
+            Text("Your saved chat settings allow Ask CFO to send your question and calculated summaries. \(ChatModel.summaryDisclosure)")
+        }
+    }
+
+    private func enable(resume: Bool) {
+        if !enabled && savedChat.shareSummaries {
+            resuming = resume
+            confirmSharing = true
+        } else {
+            update(resume ? .resume : .save(key))
         }
     }
 

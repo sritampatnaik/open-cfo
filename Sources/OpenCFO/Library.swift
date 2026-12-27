@@ -24,6 +24,9 @@ final class Library {
     private var store: StatementStore?
     private(set) var openAIMode = OpenAIMode.off {
         didSet {
+            if aiSettings?.chatModel(mode: oldValue) != aiSettings?.chatModel(mode: openAIMode) {
+                chat.clear()
+            }
             if oldValue == .enabled && openAIMode != .enabled && aiSettings?.provider == .openai {
                 importGeneration += 1
             }
@@ -32,6 +35,9 @@ final class Library {
     private(set) var aiSettings: AISettings? {
         didSet {
             if oldValue != aiSettings { importGeneration += 1 }
+            if oldValue?.chatModel(mode: openAIMode) != aiSettings?.chatModel(mode: openAIMode) {
+                chat.clear()
+            }
             if oldValue?.rules != aiSettings?.rules { chat.invalidate() }
         }
     }
@@ -132,9 +138,12 @@ final class Library {
     }
 
     func ask(_ question: String, context: String?, using model: ChatModel) async throws -> ChatReply {
-        guard let store else { throw CocoaError(.fileReadUnknown) }
-        return try await store.chat(question: question, month: month ?? "", currency: currency,
-                                    context: context, using: model)
+        guard ready else { throw CocoaError(.fileReadUnknown) }
+        // A model round trip must not block the actor that saves settings:
+        // the core rechecks permission before each follow-up request.
+        let chatStore = try StatementStore.local()
+        return try await chatStore.chat(question: question, month: month ?? "", currency: currency,
+                                        context: context, using: model)
     }
 
     func applyChat(_ proposal: String) async throws -> String {

@@ -15,6 +15,11 @@ struct AISettingsPane: View {
     private var enablesChat: Bool {
         library.chatModel.provider != .openai && draft.chatModel(mode: library.openAIMode).provider == .openai
     }
+    // Ask for consent when saving the preference, even before a key is enabled.
+    private var configuredChat: ChatModel { draft.chatModel(mode: .enabled) }
+    private var enablesSummaries: Bool {
+        configuredChat.shareSummaries && library.aiSettings?.chatModel(mode: .enabled).shareSummaries != true
+    }
 
     private var status: String {
         switch active {
@@ -32,14 +37,16 @@ struct AISettingsPane: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { scroll in
+                let showKey: () -> Void = {
+                    keyFocused = true
+                    withAnimation { scroll.scrollTo("key", anchor: .bottom) }
+                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        modelCard {
-                            keyFocused = true
-                            withAnimation { scroll.scrollTo("key", anchor: .bottom) }
-                        }
+                        importCard(showKey: showKey)
+                        chatCard(showKey: showKey)
                         CategoryContext(rules: $draft.rules)
-                        if draft.provider == .openai || library.openAIMode != .off {
+                        if draft.provider == .openai || draft.selectedChatProvider == .openai || library.openAIMode != .off {
                             OpenAISettings(library: library, busy: $busy, keyFocused: $keyFocused).id("key")
                         }
                     }
@@ -54,7 +61,7 @@ struct AISettingsPane: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Label("Imports: \(status)", systemImage: active == nil ? "internaldrive" : "doc.text")
                             .foregroundStyle(active == nil ? Color.muted : .incoming)
-                        Label("Chat: \(library.chatStatus)", systemImage: "sparkles")
+                        Label("Active chat: \(library.chatStatus)", systemImage: "sparkles")
                             .foregroundStyle(library.chatModel.provider == nil ? Color.muted : .incoming)
                     }
                     .font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
@@ -65,7 +72,7 @@ struct AISettingsPane: View {
                             .buttonStyle(CapsuleAction())
                     }
                     Button("Save") {
-                        if enablesImports || enablesChat {
+                        if enablesImports || enablesChat || enablesSummaries {
                             confirmOpenAI = true
                         } else {
                             save()
@@ -80,36 +87,48 @@ struct AISettingsPane: View {
         }
         .disabled(busy)
         .onChange(of: draft) { error = nil }
-        .alert("Use your enabled OpenAI key?", isPresented: $confirmOpenAI) {
+        .alert(enablesSummaries ? "Share financial summaries with OpenAI?" : "Use your enabled OpenAI key?",
+               isPresented: $confirmOpenAI) {
             Button("Cancel", role: .cancel) {}
-            Button("Save & use OpenAI") { save() }
+            Button(enablesSummaries ? "Allow sharing & save" : "Save & use OpenAI") { save() }
         } message: {
             Text([
                 enablesImports ? "Future imports may send date labels, masked statement text and matching rules to OpenAI." : nil,
-                enablesChat ? "Chat sends only your new prompt to OpenAI, never your ledger or chat history." : nil,
+                enablesChat || enablesSummaries ? openAIChatDisclosure : nil,
                 "API charges apply."
             ].compactMap { $0 }.joined(separator: " "))
         }
     }
 
-    private func modelCard(showKey: @escaping () -> Void) -> some View {
+    private var openAIChatDisclosure: String {
+        configuredChat.shareSummaries
+            ? "With an enabled key, Ask CFO sends your question to OpenAI. \(ChatModel.summaryDisclosure)"
+            : "With an enabled key, OpenAI receives only your question. Tool results and chat history stay on this Mac."
+    }
+
+    private func providerHeader(_ title: String, provider: Binding<AIProvider>, showKey: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title).font(.headline)
+            if provider.wrappedValue == .openai {
+                Button(library.openAIMode == .off ? "Add API key" : "Manage key", systemImage: "key", action: showKey)
+                    .buttonStyle(.link).font(.callout)
+            }
+            Spacer()
+            Picker("\(title) provider", selection: provider) {
+                Text("OpenAI").tag(AIProvider.openai)
+                Text("Ollama").tag(AIProvider.ollama)
+            }
+            .labelsHidden().pickerStyle(.segmented).frame(width: 250)
+        }
+    }
+
+    private func importCard(showKey: @escaping () -> Void) -> some View {
         let local = draft.provider == .ollama
         let choices = local ? models.ollama : models.openai
         let tasks = local ? $draft.ollama : $draft.openai
+        let provider = Binding(get: { draft.provider }, set: { draft.selectImportProvider($0) })
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Provider").font(.headline)
-                if !local {
-                    Button(library.openAIMode == .off ? "Add API key" : "Manage key", systemImage: "key", action: showKey)
-                        .buttonStyle(.link).font(.callout)
-                }
-                Spacer()
-                Picker("Provider", selection: $draft.provider) {
-                    Text("OpenAI").tag(AIProvider.openai)
-                    Text("Ollama").tag(AIProvider.ollama)
-                }
-                .labelsHidden().pickerStyle(.segmented).frame(width: 250)
-            }
+            providerHeader("Imports", provider: provider, showKey: showKey)
             Divider()
             TaskModelPicker(title: "Statement month", icon: "calendar", choices: choices.month,
                             custom: local, model: tasks.month)
@@ -117,10 +136,7 @@ struct AISettingsPane: View {
                             custom: local, model: tasks.extraction)
             TaskModelPicker(title: "Categorization", icon: "tag", choices: choices.category,
                             custom: local, model: tasks.category)
-            TaskModelPicker(title: "Chat", icon: "sparkles", choices: choices.chat,
-                            custom: local, model: tasks.chat, builtIn: "Built-in chat")
             Group {
-                Text("Chat is independent of imports. Built-in chat runs on this Mac. Other chat models receive only your new prompt, never the ledger or chat history.")
                 if local {
                     Text("Save to use installed Ollama models at 127.0.0.1:11434. No key, cloud requests or OpenAI fallback. Use the pencil to enter a model name.")
                 } else {
@@ -128,6 +144,29 @@ struct AISettingsPane: View {
                 }
             }
             .font(.callout).foregroundStyle(Color.muted)
+        }
+        .padding(14).paperCard()
+    }
+
+    private func chatCard(showKey: @escaping () -> Void) -> some View {
+        let local = draft.selectedChatProvider == .ollama
+        let choices = local ? models.ollama : models.openai
+        let tasks = local ? $draft.ollama : $draft.openai
+        return VStack(alignment: .leading, spacing: 10) {
+            providerHeader("Ask CFO", provider: $draft.selectedChatProvider, showKey: showKey)
+            Divider()
+            TaskModelPicker(title: "Chat model", icon: "sparkles", choices: choices.chat,
+                            custom: local, model: tasks.chat, builtIn: "Built-in chat")
+            if configuredChat.provider == .openai {
+                Toggle("Share calculated financial summaries with OpenAI", isOn: $draft.shareSummaries)
+                Text(openAIChatDisclosure).font(.callout).foregroundStyle(Color.muted)
+            } else if configuredChat.provider == nil {
+                Text("Built-in chat is offline. The selected provider is only used if you choose a chat model.")
+                    .font(.callout).foregroundStyle(Color.muted)
+            } else {
+                Text("Choose an installed Ollama model that supports tool calling. \(configuredChat.disclosure)")
+                    .font(.callout).foregroundStyle(Color.muted)
+            }
         }
         .padding(14).paperCard()
     }
@@ -169,7 +208,6 @@ private struct TaskModelPicker: View {
                     if !choices.contains(model) { Text(model).tag(model) }
                 }
                 .labelsHidden().pickerStyle(.menu).lineLimit(1).truncationMode(.middle)
-                .help(model == "local" ? builtIn : model)
                 if custom {
                     Button("Custom model for \(title)", systemImage: "pencil") {
                         name = model == "local" ? "" : model

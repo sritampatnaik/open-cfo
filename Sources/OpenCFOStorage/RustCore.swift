@@ -56,6 +56,26 @@ public enum OpenAIChange: Sendable {
     case save(String), pause, resume, remove
 }
 
+struct ChatRequest: Encodable {
+    let question: String
+    let month: String
+    let currency: String
+    let context: String?
+    let provider: String
+    let model: String
+    let shareSummaries: Bool
+
+    init(question: String, month: String, currency: String, context: String?, using selection: ChatModel) {
+        self.question = question
+        self.month = month
+        self.currency = currency
+        self.context = context
+        provider = selection.provider?.rawValue ?? "local"
+        model = selection.model
+        shareSummaries = selection.shareSummaries
+    }
+}
+
 public struct ChatReply: Decodable, Sendable {
     public let text: String
     public let lines: [String]
@@ -84,10 +104,7 @@ public actor StatementStore {
 
     public func chat(question: String, month: String, currency: String, context: String? = nil,
                      using model: ChatModel) throws -> ChatReply {
-        let input: [String: String?] = [
-            "question": question, "month": month, "currency": currency, "context": context,
-            "provider": model.provider?.rawValue ?? "local", "model": model.model
-        ]
+        let input = ChatRequest(question: question, month: month, currency: currency, context: context, using: model)
         return try JSONDecoder().decode(ChatReply.self, from: RustCore.raw("chat", input, store: handle))
     }
 

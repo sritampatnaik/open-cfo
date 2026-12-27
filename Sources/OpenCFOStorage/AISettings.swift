@@ -36,6 +36,13 @@ public struct AIModels: Decodable, Sendable {
 public struct ChatModel: Equatable, Sendable {
     public let provider: AIProvider?
     public let model: String
+    public let shareSummaries: Bool
+
+    init(provider: AIProvider?, model: String, shareSummaries: Bool = false) {
+        self.provider = provider
+        self.model = model
+        self.shareSummaries = provider == .openai && model != "local" && shareSummaries
+    }
 
     public static let local = ChatModel(provider: nil, model: "local")
 }
@@ -63,6 +70,20 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var openai: TaskModels<String>
     public var ollama: TaskModels<String>
     public var rules: [CategoryRule]
+    public var chatProvider: AIProvider?
+    public var shareSummaries = false
+
+    public var selectedChatProvider: AIProvider {
+        get { chatProvider ?? provider }
+        set { chatProvider = newValue }
+    }
+
+    public mutating func selectImportProvider(_ selection: AIProvider) {
+        guard selection != provider else { return }
+        // Legacy settings used the import provider for both tasks.
+        if chatProvider == nil { chatProvider = provider }
+        provider = selection
+    }
 
     public func automaticImportsEnabled(mode: OpenAIMode) -> Bool {
         provider == .ollama || mode == .enabled
@@ -75,8 +96,21 @@ public struct AISettings: Codable, Equatable, Sendable {
     }
 
     public func chatModel(mode: OpenAIMode) -> ChatModel {
-        let model = provider == .openai ? openai.chat : ollama.chat
-        guard model != "local", provider != .openai || mode == .enabled else { return .local }
-        return ChatModel(provider: provider, model: model)
+        let chat = selectedChatProvider
+        let model = chat == .openai ? openai.chat : ollama.chat
+        guard model != "local", chat != .openai || mode == .enabled else { return .local }
+        return ChatModel(provider: chat, model: model, shareSummaries: shareSummaries)
+    }
+}
+
+extension AISettings {
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try values.decode(AIProvider.self, forKey: .provider)
+        openai = try values.decode(TaskModels<String>.self, forKey: .openai)
+        ollama = try values.decode(TaskModels<String>.self, forKey: .ollama)
+        rules = try values.decode([CategoryRule].self, forKey: .rules)
+        chatProvider = try values.decodeIfPresent(AIProvider.self, forKey: .chatProvider)
+        shareSummaries = try values.decodeIfPresent(Bool.self, forKey: .shareSummaries) ?? false
     }
 }

@@ -83,14 +83,34 @@ final class ChatSession {
     }
 }
 
+extension ChatModel {
+    static let summaryDisclosure = """
+        OpenAI may receive months, currency, counts, totals, category breakdowns and net worth balances. \
+        Summaries exclude merchant names, transaction rows, PDF text and chat history.
+        """
+
+    var disclosure: String {
+        switch provider {
+        case .openai:
+            return shareSummaries
+                ? "OpenAI receives your question and may analyze summaries. Summaries exclude merchant names, transaction rows, PDF text and chat history."
+                : "OpenAI receives only your current question. Tool results and chat history stay on this Mac."
+        case .ollama:
+            return "Ollama can analyze your question and local tool results, including matching transactions and PDF excerpts, on this Mac."
+        case nil:
+            return "Chat stays in memory on this Mac. Nothing is sent to an AI model."
+        }
+    }
+}
+
 extension Library {
     var chatStatus: String {
         switch chatModel.provider {
         case .openai: return "OpenAI · \(chatModel.model)"
         case .ollama: return "Ollama · \(chatModel.model)"
         case nil:
-            if aiSettings?.provider == .openai, aiSettings?.openai.chat != "local" {
-                return openAIMode == .paused ? "Built-in · OpenAI paused" : "Built-in · no OpenAI key"
+            if aiSettings?.selectedChatProvider == .openai, aiSettings?.openai.chat != "local" {
+                return openAIMode == .paused ? "Built-in · OpenAI paused" : "Built-in · add key to use OpenAI"
             }
             return "Built-in · on this Mac"
         }

@@ -165,6 +165,41 @@ mod tests {
     }
 
     #[test]
+    fn chat_search_ranks_private_pdf_passages_without_saving_an_index() {
+        let bytes = searchable_pdf(
+            b"BT /F1 12 Tf 40 750 Td
+            (DBS Savings Account Statement SGD) Tj 0 -22 Td
+            (Period: 01/01/2026 to 31/01/2026) Tj 0 -22 Td
+            (01/01/2026 Salary +1500.00) Tj 0 -22 Td
+            (Service fee: see website) Tj 0 -22 Td
+            (Your annual fee is waived) Tj ET",
+        );
+        let statement = parse_pdf(&bytes, "private.pdf").unwrap().statement;
+        let store = crate::Store::open(":memory:").unwrap();
+        store.insert(&statement, &bytes).unwrap();
+        let search = || {
+            store
+                .chat(crate::chat::Request {
+                    question: "Search statements for ANNUAL fee".into(),
+                    month: "2026-01".into(),
+                    currency: "SGD".into(),
+                    context: None,
+                    model: "local".into(),
+                    provider: "local".into(),
+                    share_summaries: false,
+                })
+                .unwrap()
+        };
+        let reply = search();
+        assert!(reply.lines[0].contains("private.pdf · PDF"));
+        assert!(reply.lines[0].contains("annual fee is waived"));
+        assert!(reply.lines[1].contains("Service fee"));
+        assert!(reply.context.is_none());
+        store.remove(&statement.id).unwrap();
+        assert!(search().lines.is_empty());
+    }
+
+    #[test]
     fn import_searchable_statement() {
         let bytes = searchable_pdf(
             b"BT /F1 12 Tf 40 750 Td

@@ -9,6 +9,7 @@ publish = false
 crate-type = ["rlib", "staticlib"]
 
 [features]
+default = ["pdf"]
 pdf = ["dep:pdf-extract"]
 
 [dependencies]

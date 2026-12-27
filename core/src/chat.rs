@@ -1,12 +1,16 @@
-//! Ask CFO: a single-turn intent planner and a local, scoped ledger query.
+//! Ask CFO: local ledger tools with bounded, optional model orchestration.
 //! Only the explicit apply operation can write, after rechecking the preview.
 use crate::{Category, Entry, Error, MonthSummary, Result, Statement, Store, month_bounds};
 use chrono::{Months, NaiveDate};
 use planner::{Action, Plan};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
+mod agent;
+mod insights;
 mod planner;
 mod revision;
+mod search;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +22,8 @@ pub struct Request {
     pub context: Option<String>,
     pub provider: String,
     pub model: String,
+    #[serde(default, rename = "shareSummaries")]
+    pub share_summaries: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -33,6 +39,22 @@ impl Reply {
         Self {
             text: text.into(),
             ..Self::default()
+        }
+    }
+}
+
+/// Never derive a cloud tool result by stripping fields from a UI reply:
+/// it can contain arbitrary private text, context and edit IDs.
+struct Finding {
+    reply: Reply,
+    aggregate: Value,
+}
+
+impl From<Reply> for Finding {
+    fn from(reply: Reply) -> Self {
+        Self {
+            reply,
+            aggregate: Value::Null,
         }
     }
 }
@@ -126,55 +148,63 @@ impl Store {
                 "Enter a question of up to 1,000 characters.",
             ));
         }
+        let provider = self.chat_route(&request)?;
+        if request.provider == "local" {
+            return Ok(self.answer(&request, planner::builtin(question))?.reply);
+        }
+        agent::run(self, &request, provider)
+    }
+
+    fn chat_route(&self, request: &Request) -> Result<crate::ai::Provider> {
         let settings = self.ai_settings()?;
-        let (provider, model) = settings.chat_model(self.openai_mode()?);
-        if (provider, model) != (request.provider.as_str(), request.model.as_str()) {
+        let mode = self.openai_mode()?;
+        if settings.chat_model(mode) != (request.provider.as_str(), request.model.as_str())
+            || settings.shares_summaries(mode) != request.share_summaries
+        {
             return Err(Error::Invalid(
                 "Chat settings changed. Check the provider and ask again.",
             ));
         }
-        let plan = if provider == "local" {
-            planner::builtin(question)
-        } else {
-            planner::model(question, settings.provider, model)?
-        };
-        self.answer(&request, plan)
+        Ok(settings.chat_provider())
     }
 
-    fn answer(&self, request: &Request, mut plan: Plan) -> Result<Reply> {
+    fn answer(&self, request: &Request, mut plan: Plan) -> Result<Finding> {
         if plan.action == Action::Help {
             return Ok(Reply {
-                text: "I can explain saved transactions and current net worth, compare spending or preview a category change. Try:".into(),
-                lines: vec!["How much did I spend on Dining?".into(), "Show GRAB transactions".into(),
+                text: "I can analyze saved finances, search statements or preview a category change. Try:".into(),
+                lines: vec!["Check for duplicate charges".into(), "Search statements for annual fee".into(),
                     "Categorize GRAB as Travel".into(), "Always categorize GRAB as Transport".into()],
                 ..Reply::default()
-            });
+            }.into());
         }
-        if plan.action == Action::Worth {
-            return net_worth(self);
+        if matches!(plan.action, Action::Worth | Action::Holdings) {
+            return net_worth(self, plan.action);
         }
         if plan.action == Action::Rule {
-            return revision::rule(self, &plan);
+            return revision::rule(self, &plan).map(Into::into);
         }
         if request.month.is_empty() || request.currency.is_empty() {
             return Ok(Reply::say(
                 "Import a statement and select a month first. You can also ask about net worth or add a rule for future imports.",
-            ));
+            ).into());
         }
         month_bounds(&request.month)?;
+        crate::worth::code(&request.currency)?;
         let mut filter = Filter {
             month: request.month.clone(),
             currency: request.currency.clone(),
             ..Filter::default()
         };
-        if plan.followup
-            && let Some(context) = &request.context
-        {
+        if plan.followup {
+            let context = request.context.as_ref().ok_or(Error::Invalid(
+                "Specify the merchant or category. There is no single previous result to use.",
+            ))?;
             let last: Filter = serde_json::from_str(context)?;
             if last.currency != request.currency {
                 return Ok(Reply::say(
                     "The currency changed. Ask again with a merchant or category.",
-                ));
+                )
+                .into());
             }
             filter = last;
             if !plan.merchant.is_empty() || plan.category.is_some() {
@@ -196,7 +226,10 @@ impl Store {
         };
         month_bounds(&filter.month)?;
         if plan.action == Action::Categorize {
-            return revision::categorize(self, filter, plan.target);
+            return revision::categorize(self, filter, plan.target).map(Into::into);
+        }
+        if plan.action == Action::Search {
+            return search::statements(self, &filter).map(Into::into);
         }
         if filter.category == Some(Category::Transfer) {
             plan.action = Action::List;
@@ -204,7 +237,11 @@ impl Store {
         }
         filter.flow = match plan.action {
             Action::Inflow => Flow::Inflows,
-            Action::Spending | Action::Largest | Action::Compare => Flow::Expenses,
+            Action::Spending
+            | Action::Largest
+            | Action::Compare
+            | Action::Duplicates
+            | Action::Unusual => Flow::Expenses,
             _ => filter.flow,
         };
         let statements = self.all()?;
@@ -213,11 +250,14 @@ impl Store {
             return Ok(Reply::say(format!(
                 "No saved statements for {}. Choose a different month or currency.",
                 filter.description()
-            )));
+            ))
+            .into());
         }
         summary.entries.retain(|e| filter.matches(e));
-        let mut reply = match plan.action {
+        let mut finding = match plan.action {
             Action::Compare => compare(&statements, &filter, &summary.entries)?,
+            Action::Duplicates => insights::duplicates(&filter, &summary.entries),
+            Action::Unusual => insights::unusual(&filter, &summary.entries),
             Action::Summary | Action::Spending
                 if filter.category.is_none() && filter.merchant.is_empty() =>
             {
@@ -225,14 +265,19 @@ impl Store {
             }
             _ => transactions(&mut summary.entries, &filter, plan.action),
         };
-        if plan.action != Action::Largest && !summary.entries.is_empty() {
-            reply.context = Some(serde_json::to_string(&filter)?);
+        if !summary.entries.is_empty()
+            && !matches!(
+                plan.action,
+                Action::Largest | Action::Duplicates | Action::Unusual
+            )
+        {
+            finding.reply.context = Some(serde_json::to_string(&filter)?);
         }
-        Ok(reply)
+        Ok(finding)
     }
 }
 
-fn breakdown(summary: &MonthSummary, filter: &Filter, action: Action) -> Reply {
+fn breakdown(summary: &MonthSummary, filter: &Filter, action: Action) -> Finding {
     let mut reply = Reply::say(format!(
         "{}\nYou spent {} across {} {}.",
         filter.description(),
@@ -259,17 +304,24 @@ fn breakdown(summary: &MonthSummary, filter: &Filter, action: Action) -> Reply {
     }
     let mut categories: Vec<_> = summary.spending.iter().collect();
     categories.sort_by_key(|(_, value)| std::cmp::Reverse(**value));
+    let mut aggregate = json!({"month":filter.month,"currency":filter.currency,
+        "outflow":money(summary.outflow)});
+    if action == Action::Summary {
+        aggregate["inflow"] = json!(money(summary.inflow));
+        aggregate["net"] = json!(money(summary.inflow - summary.outflow));
+    }
     for (category, total) in categories {
+        aggregate["spending"][category.to_string()] = json!(money(*total));
         reply.lines.push(format!("{category}   {}", money(*total)));
     }
     reply.lines.push("Transfers excluded.".into());
-    reply
+    Finding { reply, aggregate }
 }
 
-fn transactions(entries: &mut [Entry], filter: &Filter, action: Action) -> Reply {
+fn transactions(entries: &mut [Entry], filter: &Filter, action: Action) -> Finding {
     let count = entries.len();
     if count == 0 {
-        return Reply::say(format!("No matches for {}.", filter.description()));
+        return Reply::say(format!("No matches for {}.", filter.description())).into();
     }
     let flow = |positive| {
         entries
@@ -278,6 +330,8 @@ fn transactions(entries: &mut [Entry], filter: &Filter, action: Action) -> Reply
             .map(|e| i128::from(e.cents.abs()))
             .sum::<i128>()
     };
+    let aggregate = json!({"month":filter.month,"currency":filter.currency,
+        "count":count, "outflow":money(flow(false)),"inflow":money(flow(true))});
     let amounts = match filter.flow {
         Flow::Expenses if action == Action::Largest => "Largest expenses".to_string(),
         Flow::Expenses => format!("Spent {}", money(flow(false))),
@@ -317,10 +371,10 @@ fn transactions(entries: &mut [Entry], filter: &Filter, action: Action) -> Reply
     if count > limit {
         reply.lines.push(format!("Showing {limit} of {count}."));
     }
-    reply
+    Finding { reply, aggregate }
 }
 
-fn compare(statements: &[Statement], filter: &Filter, rows: &[Entry]) -> Result<Reply> {
+fn compare(statements: &[Statement], filter: &Filter, rows: &[Entry]) -> Result<Finding> {
     let earlier = Filter {
         month: previous(&filter.month)?,
         ..filter.clone()
@@ -331,7 +385,8 @@ fn compare(statements: &[Statement], filter: &Filter, rows: &[Entry]) -> Result<
             "I need a {} statement for {} to compare spending.",
             earlier.currency,
             label(&earlier.month)
-        )));
+        ))
+        .into());
     }
     let before: i128 = prior
         .entries
@@ -351,6 +406,8 @@ fn compare(statements: &[Statement], filter: &Filter, rows: &[Entry]) -> Result<
         format!("{}   {}", label(&filter.month), money(now)),
         format!("{}   {}", label(&earlier.month), money(before)),
     ];
+    let mut aggregate = json!({"month":filter.month,"currency":filter.currency,
+        "spent":money(now),"prior_month":earlier.month,"prior_spent":money(before),"change":money(delta)});
     if filter.merchant.is_empty() && filter.category.is_none() {
         let mut changes: Vec<_> = Category::ALL
             .into_iter()
@@ -369,6 +426,7 @@ fn compare(statements: &[Statement], filter: &Filter, rows: &[Entry]) -> Result<
             .collect();
         changes.sort_by_key(|(_, delta)| std::cmp::Reverse(delta.abs()));
         for (category, delta) in changes.into_iter().take(4) {
+            aggregate["category_changes"][category.to_string()] = json!(money(delta));
             reply.lines.push(format!(
                 "{category}   {} {}",
                 money(delta.abs()),
@@ -376,10 +434,10 @@ fn compare(statements: &[Statement], filter: &Filter, rows: &[Entry]) -> Result<
             ));
         }
     }
-    Ok(reply)
+    Ok(Finding { reply, aggregate })
 }
 
-fn net_worth(store: &Store) -> Result<Reply> {
+fn net_worth(store: &Store, action: Action) -> Result<Finding> {
     let snapshot = store.worth()?;
     let cpf = snapshot.reports.cpf.as_ref();
     let partial = snapshot.values.iter().any(Option::is_none)
@@ -398,7 +456,8 @@ fn net_worth(store: &Store) -> Result<Reply> {
     {
         return Ok(Reply::say(
             "No balances yet. Add savings, investments or debts in Net Worth to see your total.",
-        ));
+        )
+        .into());
     }
     let mut reply = Reply::say(format!(
         "Current net worth{} · {} {}",
@@ -420,5 +479,14 @@ fn net_worth(store: &Store) -> Result<Reply> {
             .lines
             .push("Missing prices or exchange rates are excluded.".into());
     }
-    Ok(reply)
+    if action == Action::Holdings {
+        insights::holdings(&snapshot, &mut reply);
+    }
+    Ok(Finding {
+        reply,
+        aggregate: json!({"currency":snapshot.base, "partial":partial,
+        "net_worth":money(snapshot.total),"savings":money(snapshot.savings),
+        "stocks":money(snapshot.stocks),"brokerages":money(snapshot.broker_total),
+        "debts":money(snapshot.debts),"cpf":cpf.and_then(|r| r.value).map(money)}),
+    })
 }

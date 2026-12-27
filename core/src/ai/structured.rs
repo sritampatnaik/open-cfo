@@ -4,7 +4,7 @@ use crate::{Error, Result};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const CHAT: &str = "http://127.0.0.1:11434/api/chat";
+pub(super) const CHAT: &str = "http://127.0.0.1:11434/api/chat";
 const SHOW: &str = "http://127.0.0.1:11434/api/show";
 const UNAVAILABLE: Error = Error::Invalid(
     "Cannot run this Ollama model. Check that Ollama is running and the model is installed locally.",
@@ -24,7 +24,10 @@ pub(super) fn local_client(timeout: u64) -> impl FnMut(&'static str, Value) -> R
             return Err(UNAVAILABLE);
         }
         let model = body["model"].as_str().ok_or(UNAVAILABLE)?;
-        if checked != model {
+        let tools = body.get("tools").is_some();
+        // A local alias may be changed while a chat turn is in flight. Verify
+        // again before sending retrieved results, not just the initial prompt.
+        if checked != model || tools {
             let detail: Value = agent
                 .post(SHOW)
                 .send_json(json!({"model":model}))
@@ -35,6 +38,15 @@ pub(super) fn local_client(timeout: u64) -> impl FnMut(&'static str, Value) -> R
                 .read_json()
                 .map_err(|_| UNAVAILABLE)?;
             verify_local(model, &detail)?;
+            if tools
+                && detail["capabilities"]
+                    .as_array()
+                    .is_some_and(|items| !items.iter().any(|c| c == "tools"))
+            {
+                return Err(Error::Invalid(
+                    "Choose an Ollama model with tool support, such as qwen3:4b.",
+                ));
+            }
             checked = model.to_owned();
         }
         agent

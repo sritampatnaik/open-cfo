@@ -12,6 +12,7 @@ fn ask(question: &str) -> Request {
         context: None,
         provider: "local".into(),
         model: "local".into(),
+        share_summaries: false,
     }
 }
 
@@ -306,4 +307,248 @@ fn net_worth_uses_the_portfolio_snapshot_even_without_bank_statements() {
         .unwrap();
     assert!(reply.text.contains("partial") && reply.text.contains("SGD 1,050.00"));
     assert!(reply.proposal.is_none());
+}
+
+fn configured(store: &Store, question: &str, provider: ai::Provider, share: bool) -> Request {
+    let mut prefs = store.ai_settings().unwrap();
+    prefs.chat_provider = Some(provider);
+    prefs.provider = if provider == ai::Provider::OpenAI {
+        ai::Provider::Ollama
+    } else {
+        ai::Provider::OpenAI
+    };
+    prefs.ollama.chat = "qwen3:4b".into();
+    prefs.openai.chat = "gpt-6.2-sol".into();
+    prefs.share_summaries = share;
+    let saved = store.save_ai_settings(&prefs).unwrap();
+    store.set_openai_mode(ai::Mode::Enabled).unwrap();
+    let (provider, model) = saved.chat_model(ai::Mode::Enabled);
+    Request {
+        provider: provider.into(),
+        model: model.into(),
+        share_summaries: saved.shares_summaries(ai::Mode::Enabled),
+        ..ask(question)
+    }
+}
+
+fn function(name: &str, args: Value) -> Value {
+    json!({"type":"function_call","name":name,"arguments":args.to_string(),"call_id":format!("call_{name}")})
+}
+
+fn response(output: Vec<Value>) -> Value {
+    json!({"status":"completed","output":output})
+}
+
+fn ollama(name: &str, args: Value) -> Value {
+    json!({"done":true,"message":{"role":"assistant","content":"",
+        "tool_calls":[{"function":{"name":name,"arguments":args}}]}})
+}
+
+#[test]
+fn openai_runs_parallel_tools_locally_without_any_feedback_by_default() {
+    let db = ledger();
+    let request = configured(
+        &db,
+        "Compare spending and check for duplicates",
+        ai::Provider::OpenAI,
+        false,
+    );
+    let mut calls = 0;
+    let reply =
+        agent::execute(&db, &request, ai::Provider::OpenAI, |body| {
+            calls += 1;
+            assert_eq!(body["store"], false);
+            assert_eq!(body["model"], "gpt-6.2-sol");
+            assert_eq!(
+                body["input"],
+                json!([{"role":"user","content":request.question}])
+            );
+            assert!(!body.to_string().contains("SGD"));
+            assert!(
+                body["tools"].as_array().unwrap().iter().all(
+                    |f| f["strict"] == true && f["parameters"]["additionalProperties"] == false
+                )
+            );
+            Ok(response(vec![
+                function("compare", json!({"period":"selected"})),
+                function("duplicates", json!({})),
+            ]))
+        })
+        .unwrap();
+    assert_eq!(calls, 1);
+    assert!(reply.lines.iter().any(|s| s.contains("2.60 less")));
+    assert!(
+        reply
+            .lines
+            .iter()
+            .any(|s| s.contains("duplicate groups: 0"))
+    );
+    assert!(reply.context.is_none());
+}
+
+#[test]
+fn opted_in_openai_sees_only_constructed_aggregates_and_can_request_more_tools() {
+    let db = ledger();
+    let request = configured(
+        &db,
+        "Why did spending change? Also search statements for ride",
+        ai::Provider::OpenAI,
+        true,
+    );
+    let mut calls = 0;
+    let reply = agent::execute(&db,&request,ai::Provider::OpenAI,|body| {
+        calls+=1;
+        let text=body.to_string();
+        for private in ["GRAB","grabFOOD","Cafe","DBS","UOB","Salary","OCBC","500000","2026-01-01","12.50"] {
+            assert!(!text.contains(private),"{private}");
+        }
+        match calls {
+            1 => Ok(response(vec![function("compare",json!({})),function("search",json!({"merchant":"ride"}))])),
+            2 => {
+                assert!(text.contains("27.80") && text.contains("30.40"));
+                assert_eq!(body["input"][3]["call_id"],"call_compare");
+                assert_eq!(body["input"][4]["call_id"],"call_search");
+                assert!(!text.contains("categorize"));
+                Ok(response(vec![function("list",json!({"category":"Dining"}))]))
+            }
+            3 => {
+                assert!(text.contains("17.70"));
+                Ok(response(vec![json!({"type":"message","content":[{"type":"output_text","text":"Transport spending decreased."}]})]))
+            }
+            _ => panic!("extra round"),
+        }
+    }).unwrap();
+    assert_eq!(calls, 3);
+    assert!(reply.text.contains("Transport spending decreased."));
+    assert!(reply.lines.iter().any(|l| l.contains("GRAB ride")));
+    assert!(reply.lines.iter().any(|l| l.contains("Cafe")));
+}
+
+#[test]
+fn ollama_uses_local_search_evidence_without_exposing_proposals_or_history() {
+    let db = ledger();
+    let mut request = configured(
+        &db,
+        "Search statements for ride",
+        ai::Provider::Ollama,
+        true,
+    );
+    request.context = Some("previous context not to be sent".into());
+    assert!(!request.share_summaries);
+    let mut calls = 0;
+    let reply = agent::execute(&db, &request, ai::Provider::Ollama, |body| {
+        calls += 1;
+        assert_eq!(body["model"], "qwen3:4b");
+        assert_eq!(body["stream"], false);
+        assert!(!body.to_string().contains("previous context not to be sent"));
+        if calls == 1 {
+            assert_eq!(body["tools"][0]["function"]["name"], "summary");
+            return Ok(ollama("search", json!({"merchant":"ride"})));
+        }
+        assert_eq!(body["messages"][3]["role"], "tool");
+        assert_eq!(body["messages"][3]["tool_name"], "search");
+        assert!(
+            body["messages"][3]["content"]
+                .as_str()
+                .unwrap()
+                .contains("GRAB ride")
+        );
+        Ok(json!({"done":true,"message":{"role":"assistant","content":"Found one ride."}}))
+    })
+    .unwrap();
+    assert_eq!(calls, 2);
+    assert!(reply.text.contains("Found one ride."));
+    assert!(reply.proposal.is_none());
+}
+
+#[test]
+fn revocation_stops_a_continuation_and_stale_clients_cannot_enable_sharing() {
+    let db = ledger();
+    let mut request = configured(&db, "How much did I spend?", ai::Provider::OpenAI, true);
+    request.share_summaries = false;
+    assert!(db.chat_route(&request).is_err());
+    request.share_summaries = true;
+    let mut calls = 0;
+    let result = agent::execute(&db, &request, ai::Provider::OpenAI, |_| {
+        calls += 1;
+        let mut prefs = db.ai_settings()?;
+        prefs.share_summaries = false;
+        db.save_ai_settings(&prefs)?;
+        Ok(response(vec![function("spending", json!({}))]))
+    });
+    assert!(result.is_err());
+    assert_eq!(calls, 1);
+    assert!(db.chat_route(&request).is_err());
+}
+
+#[test]
+fn untrusted_calls_cannot_invent_merchants_execute_edits_or_bypass_limits() {
+    let db = ledger();
+    let before = db.all().unwrap();
+    let mut request = configured(&db, "Show GRAB", ai::Provider::OpenAI, true);
+    let edit = function("categorize", json!({"merchant":"GRAB","target":"Shopping"}));
+    for output in [
+        vec![function("delete", json!({}))],
+        vec![function("list", json!({"merchant":"Cafe"}))],
+        vec![function("list", json!({"sql":"query"}))],
+        vec![edit.clone()],
+        vec![function("summary", json!({})); 7],
+        vec![
+            json!({"type":"message","content":[{"type":"output_text","text":"I made up an answer"}]}),
+        ],
+    ] {
+        assert!(
+            agent::execute(&db, &request, ai::Provider::OpenAI, |_| Ok(response(
+                output.clone()
+            )))
+            .is_err()
+        );
+    }
+    request.question = "Categorize GRAB as Shopping".into();
+    let mut outputs = [
+        response(vec![function("list", json!({}))]),
+        response(vec![edit.clone()]),
+    ]
+    .into_iter();
+    assert!(
+        agent::execute(&db, &request, ai::Provider::OpenAI, |_| Ok(outputs
+            .next()
+            .unwrap()))
+        .is_err()
+    );
+    let preview = agent::execute(&db, &request, ai::Provider::OpenAI, |_| {
+        Ok(response(vec![edit.clone()]))
+    })
+    .unwrap();
+    assert!(preview.proposal.is_some());
+    assert_eq!(before, db.all().unwrap());
+    db.apply_chat(preview.proposal.as_deref().unwrap()).unwrap();
+    assert_ne!(before, db.all().unwrap());
+}
+
+#[test]
+fn expense_checks_ignore_transfers_refunds_other_months_and_other_currencies() {
+    let db = ledger();
+    insert(
+        &db,
+        "More",
+        "SGD",
+        vec![
+            row("2026-01-01", "Grab  Ride", -1010),
+            row("2026-01-02", "Cafe", -1250),
+            row("2026-01-02", "Laptop", -170000),
+            row("2026-01-02", "Laptop", 170000),
+        ],
+    );
+    let check = db.chat(ask("Check for duplicate charges")).unwrap();
+    assert_eq!(check.lines.len(), 2);
+    assert!(check.lines.iter().all(|s| s.contains("2 ×")));
+    let unusual = db.chat(ask("Show unusual expenses")).unwrap();
+    assert_eq!(unusual.lines.len(), 1);
+    assert!(unusual.lines[0].contains("Laptop"));
+    assert!(unusual.proposal.is_none() && unusual.context.is_none());
+    let last = db
+        .chat(ask("Check for unusual charges last month"))
+        .unwrap();
+    assert!(last.text.contains("at least five expenses"));
 }

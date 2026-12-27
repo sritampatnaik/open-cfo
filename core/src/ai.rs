@@ -111,25 +111,21 @@ fn transport(key: Option<&str>, timeout: u64) -> Result<Sender<'_>> {
 
 const MONTH_INSTRUCTIONS: &str = "Choose the statement closing month. Dates within each label are in printed order. Prefer the end of the billing period, then a closing or statement month. Choose unknown if unclear.";
 
-/// The planner receives just this turn. Scope, prior results, rules and balances
-/// stay on the caller's side of the network boundary.
-pub(crate) fn plan_chat(
+/// A fresh transport for one chat turn. Provider, endpoint and credentials
+/// cannot be changed by a model or by the contents of a tool result.
+pub(crate) fn chat_session<T>(
     provider: Provider,
-    model: &str,
     question: &str,
-    instructions: &str,
-    schema: Value,
-) -> Result<Value> {
+    run: impl FnOnce(&mut dyn FnMut(Value) -> Result<Value>) -> Result<T>,
+) -> Result<T> {
     let key = provider_key(provider)?;
     validate_input(question, key.as_deref())?;
-    structured::request(
-        provider,
-        model,
-        instructions,
-        question,
-        schema,
-        transport(key.as_deref(), 45)?,
-    )
+    let endpoint = match provider {
+        Provider::OpenAI => RESPONSES,
+        Provider::Ollama => structured::CHAT,
+    };
+    let mut send = transport(key.as_deref(), 60)?;
+    run(&mut |body| send(endpoint, body))
 }
 
 pub(crate) fn choose_month(cues: &[parser::MonthCue], settings: &Settings) -> Result<String> {

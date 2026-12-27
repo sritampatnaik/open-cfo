@@ -29,6 +29,11 @@ impl Store {
                  id INTEGER PRIMARY KEY CHECK(id = 1),
                  data BLOB NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS brokerage (
+                 provider TEXT PRIMARY KEY NOT NULL,
+                 connection TEXT NOT NULL,
+                 data BLOB NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS statements (
                  digest BLOB NOT NULL PRIMARY KEY,
                  ledger BLOB NOT NULL,

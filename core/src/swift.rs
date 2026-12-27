@@ -32,6 +32,8 @@ enum Request {
     Worth,
     ChangeWorth(crate::worth::Change),
     RefreshStock(String),
+    Broker(crate::broker::Action),
+    CancelBroker,
 }
 
 fn json(value: impl Serialize) -> Result<Vec<u8>> {
@@ -62,6 +64,8 @@ fn handle(store: Option<&Store>, request: Request, pdf: &[u8]) -> Result<Vec<u8>
         Request::Document(id) => store()?.document(&id),
         Request::Remove(id) => json(store()?.remove(&id)?),
         Request::Worth => json(store()?.worth()?),
+        Request::Broker(action) => json(store()?.broker(action)?),
+        Request::CancelBroker => json(crate::broker::cancel()),
         Request::ChangeWorth(change) => json(store()?.change_worth(change)?),
         Request::RefreshStock(id) => {
             let store = store()?;

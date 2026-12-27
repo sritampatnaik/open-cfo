@@ -2697,20 +2697,26 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "open-cfo-core"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "chrono",
  "dirs",
+ "getrandom 0.4.4",
+ "httparse",
  "iso_currency",
  "keyring",
  "pdf-extract",
  "regex",
  "rusqlite",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.24",
  "ureq",
+ "url",
  "uuid",
+ "webbrowser",
 ]
 
 [[package]]
@@ -3230,6 +3236,16 @@ dependencies = [
  "hashlink",
  "libsqlite3-sys",
  "smallvec",
+]
+
+[[package]]
+name = "rust_decimal"
+version = "1.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7653272e75dcac41dc199fbea6f5797633994fafd339943c06c9af16bf29cd3a"
+dependencies = [
+ "arrayvec",
+ "num-traits",
 ]
 
 [[package]]
@@ -4316,6 +4332,22 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "webbrowser"
+version = "1.2.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c39686b80869b46f4aae7bbd53eaf12c035e30dbc4b4f0840eb94241655f26e"
+dependencies = [
+ "jni",
+ "log",
+ "ndk-context",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "url",
+ "web-sys",
 ]
 
 [[package]]

@@ -12,19 +12,25 @@ crate-type = ["rlib", "staticlib"]
 pdf = ["dep:pdf-extract"]
 
 [dependencies]
+base64 = "0.23.1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 dirs = "6"
+getrandom = "0.4.4"
+httparse = "1.10.1"
 iso_currency = "0.7"
 keyring = "4.2.0"
 pdf-extract = { version = "0.12", optional = true }
 regex = "1"
 rusqlite = "0.44"
+rust_decimal = { version = "1.43.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1.0.157", features = ["arbitrary_precision"] }
 sha2 = "0.11"
 thiserror = "2"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls", "json"] }
+url = "2.5.9"
 uuid = { version = "1", features = ["serde", "v4"] }
+webbrowser = "1.2.9"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 rusqlite = { version = "0.44", features = ["bundled"] }

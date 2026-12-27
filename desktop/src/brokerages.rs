@@ -277,8 +277,17 @@ fn setup(ui: &mut Ui, provider: &Provider, key: &mut String, reconnecting: bool)
     ui.horizontal(|ui| {
         ui.add_space(30.0);
         ui.monospace(provider.redirect);
-        if ui.button("Copy URL").clicked() {
+        let copied_until = ui.make_persistent_id("redirect-copied");
+        let now = ui.input(|input| input.time);
+        let copied = ui.data(|data| data.get_temp::<f64>(copied_until).is_some_and(|t| t > now));
+        if ui
+            .button(if copied { "Copied" } else { "Copy URL" })
+            .clicked()
+        {
             ui.ctx().copy_text(provider.redirect.into());
+            ui.data_mut(|data| data.insert_temp(copied_until, now + 2.0));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(2));
         }
     });
     ui.hyperlink_to(
@@ -362,8 +371,8 @@ fn setup_login_and_connected_cards_fit_at_minimum_size() {
         &mut page,
         &[
             "Create a Saxo developer account",
-            "Request a LIVE app",
-            "Choose PKCE, not plain Code",
+            "Request a read-only LIVE app",
+            "Choose Authorization Code Grant (PKCE)",
             "Full Saxo setup instructions",
             "http://127.0.0.1/opencfo/callback",
             "App Key",

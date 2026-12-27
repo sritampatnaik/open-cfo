@@ -16,8 +16,8 @@ fn saxo_setup_links_are_attached_to_the_relevant_steps() {
         live.url,
         Some("https://www.developer.saxo/openapi/appmanagement#/")
     );
-    assert!(live.title.contains("LIVE") && live.detail.contains("read-only"));
-    assert!(auth.detail.contains("PKCE") && auth.detail.contains("without a port"));
+    assert!(live.title.contains("LIVE") && live.title.contains("read-only"));
+    assert!(auth.title.contains("PKCE") && auth.detail.contains("without a port"));
     assert!(
         saxo::PROVIDER
             .guide_url

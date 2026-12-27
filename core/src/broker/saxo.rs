@@ -16,17 +16,17 @@ pub(super) const PROVIDER: Provider = Provider {
     steps: &[
         SetupStep {
             title: "Create a Saxo developer account",
-            detail: "Sign in to the developer portal, then create and test a SIM app.",
+            detail: "Create and test a SIM app in the developer portal.",
             url: Some("https://www.developer.saxo/accounts/sim/signup"),
         },
         SetupStep {
-            title: "Request a LIVE app",
-            detail: "In Live Apps, link your funded account held directly with Saxo. Keep the app read-only.",
+            title: "Request a read-only LIVE app",
+            detail: "In Live Apps, link your funded account held directly with Saxo.",
             url: Some("https://www.developer.saxo/openapi/appmanagement#/"),
         },
         SetupStep {
-            title: "Choose PKCE, not plain Code",
-            detail: "Select Authorization Code Grant (PKCE). Register this redirect URL without a port.",
+            title: "Choose Authorization Code Grant (PKCE)",
+            detail: "Skip plain Code. Register this redirect URL without a port.",
             url: None,
         },
     ],

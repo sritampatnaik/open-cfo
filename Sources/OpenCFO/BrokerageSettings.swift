@@ -163,12 +163,13 @@ private struct BrokerSetup: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var editingKey: Bool
     @State private var appKey = ""
+    @State private var copied = false
     @State private var signingIn = false
     @State private var cancelling = false
     @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Connect \(provider.name)").font(.system(size: 22, weight: .medium))
             if signingIn {
                 HStack(spacing: 12) {
@@ -176,7 +177,7 @@ private struct BrokerSetup: View {
                     Text(cancelling ? "Cancelling sign-in…" : "Finish signing in with \(provider.name) in your browser. Open CFO will wait up to two minutes.")
                 }
             } else {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(provider.steps.indices, id: \.self) { index in
                         let step = provider.steps[index]
                         HStack(alignment: .top, spacing: 10) {
@@ -185,7 +186,7 @@ private struct BrokerSetup: View {
                                 .frame(width: 22, height: 22)
                                 .background(Color.action.opacity(0.10), in: Circle())
                                 .accessibilityLabel("Step \(index + 1)")
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 if let url = step.url {
                                     Link(destination: url) {
                                         HStack(spacing: 4) {
@@ -204,12 +205,18 @@ private struct BrokerSetup: View {
                     HStack {
                         Text(provider.redirect).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                         Spacer()
-                        Button("Copy") {
+                        Button(copied ? "Copied" : "Copy") {
                             NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(provider.redirect, forType: .string)
-                        }.buttonStyle(.link).accessibilityLabel("Copy redirect URL")
+                            copied = NSPasteboard.general.setString(provider.redirect, forType: .string)
+                        }.buttonStyle(.link)
+                        .accessibilityLabel(copied ? "Redirect URL copied" : "Copy redirect URL")
+                        .task(id: copied) {
+                            guard copied else { return }
+                            try? await Task.sleep(for: .seconds(2))
+                            copied = false
+                        }
                     }
-                    .padding(.horizontal, 10).frame(height: 32)
+                    .padding(.horizontal, 10).frame(height: 28)
                     .background(Color.sidebar, in: RoundedRectangle(cornerRadius: 7))
                     .padding(.leading, 32)
                     if let guide = provider.setupGuide {
@@ -217,13 +224,14 @@ private struct BrokerSetup: View {
                         Link("Full \(provider.name) setup instructions ↗", destination: guide)
                             .font(.callout)
                     }
-                }.padding(16).paperCard()
-                VStack(alignment: .leading, spacing: 7) {
+                }.padding(14).paperCard()
+                VStack(alignment: .leading, spacing: 5) {
                     Text("App Key").font(.headline)
                     SecureField(reconnecting ? "Leave blank to reuse your saved App Key" : "Paste your App Key", text: $appKey)
                         .textFieldStyle(.roundedBorder).accessibilityLabel("App Key")
                         .focused($editingKey)
-                    Text("Never enter a secret or password here. You’ll sign in with \(provider.name) in your default browser.")
+                        .onAppear { editingKey = true }
+                    Text("Never enter a secret or password. You’ll sign in through your browser.")
                         .font(.callout).foregroundStyle(Color.muted)
                 }
             }
@@ -239,10 +247,11 @@ private struct BrokerSetup: View {
                 }
             }
         }
-        .padding(22).frame(width: 510).fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 20).padding(.vertical, 16)
+        .frame(width: 510).fixedSize(horizontal: false, vertical: true)
         .background(Color.sidebar).foregroundStyle(Color.ink).tint(Color.action)
         .interactiveDismissDisabled(signingIn)
-        .defaultFocus($editingKey, true)
+        .defaultFocus($editingKey, true, priority: .userInitiated)
         .onDisappear { appKey = "" }
     }
 

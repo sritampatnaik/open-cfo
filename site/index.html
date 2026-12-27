@@ -31,7 +31,7 @@
         <p>Turn bank and card PDFs into a monthly view of your spending. Track net worth across investments, savings, CPF and debt.</p>
         <div class="actions">
           <a class="button" id="hero-download" href="#download">Download Open CFO</a>
-          <a href="workspace.mp4?v=9" id="demo">
+          <a href="workspace.mp4?v=10" id="demo">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
               <path d="M10 8v8l6-4z" fill="currentColor"/>
@@ -43,7 +43,7 @@
     </section>
     <dialog aria-label="Open CFO on Mac">
       <form method="dialog"><button aria-label="Close demo">×</button></form>
-      <video preload="none" src="workspace.mp4?v=9" poster="chat.webp?v=9" controls muted playsinline aria-label="See monthly spending, ask about Grab purchases, review a proposed edit and explore net worth."></video>
+      <video preload="none" src="workspace.mp4?v=10" poster="chat.webp?v=9" controls muted playsinline aria-label="See monthly spending, ask about Grab purchases, review a proposed edit and explore net worth."></video>
     </dialog>
     <section id="tour" aria-label="Inside Open CFO" class="wrap">
       <div class="screens" id="preview">
@@ -53,7 +53,7 @@
         <img src="transaction.webp?v=9" width="1120" height="698" hidden alt="November dining transactions filtered by category">
         <img src="statement.webp?v=9" width="1120" height="698" hidden alt="PDFs from UOB, OCBC and DBS filed under November">
         <img src="net-worth.webp?v=9" width="1120" height="698" hidden alt="Net Worth showing holdings, savings and debt in Singapore dollars">
-        <img src="settings.webp?v=9" width="1120" height="698" hidden alt="AI Settings with OpenAI and Ollama, separate models for imports and chat, and category rules">
+        <img src="settings.webp?v=10" width="1120" height="698" hidden alt="AI Settings with separate import models and local Ollama selected for Ask CFO">
         <img src="brokerages.webp?v=9" width="1120" height="698" hidden alt="Brokerages in Settings showing Endowus monthly PDF uploads and the read-only Saxo connection">
       </div>
       <div class="switch" role="group" aria-label="Mac app screenshots" hidden>
@@ -63,7 +63,7 @@
         <button aria-pressed="false" aria-controls="preview" data-caption="Filter by category and trace a purchase back to its original statement.">Transactions</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Find bank and card PDFs by the month you chose at import.">Statements</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="See your latest Endowus holdings and CPF balances alongside stocks, savings and debt.">Net Worth</button>
-        <button aria-pressed="false" aria-controls="preview" data-caption="Choose a model for each task and set category rules that also work offline.">Settings</button>
+        <button aria-pressed="false" aria-controls="preview" data-caption="Choose OpenAI or local Ollama for Ask CFO independently of imports.">Settings</button>
         <button aria-pressed="false" aria-controls="preview" data-caption="Upload monthly Endowus statements, check for missing months or connect Saxo for a read-only snapshot.">Brokerages</button>
       </div>
       <p aria-live="polite">Compare income and expenses, then see where your money went.</p>
@@ -75,7 +75,7 @@
           <h2>Local by<br>default.</h2>
           <div>
             <p>Drop in bank and card PDFs to see monthly spending. Track net worth offline with stock prices, savings, debts, Endowus statements and CPF balances.</p>
-            <p>Use the built-in parser, run local models with Ollama or opt in to OpenAI for individual tasks. Finnhub can look up a US stock. Saxo can provide a read-only portfolio snapshot. Open CFO never sends that snapshot to an AI model or Finnhub.</p>
+            <p>Use the built-in parser, run local models with Ollama or opt in to OpenAI for individual tasks. Finnhub can look up a US stock. Saxo can provide a read-only portfolio snapshot. Ask CFO keeps positions on your device and only shares calculated balances with OpenAI if you opt in.</p>
             <a href="https://github.com/sritampatnaik/open-cfo#storage-and-tests">See how storage works <span aria-hidden="true">↗</span></a>
           </div>
         </div>
@@ -89,7 +89,7 @@
           </details>
           <details>
             <summary>What can I do with Ask CFO?</summary>
-            <p>Ask “How much did I spend on GRAB?” and follow up with “Move those to Travel”. Check the matching purchases and choose Apply or Cancel. You can also compare spending, check current net worth and add rules for future imports. Chat can’t delete statements, transfer money or make trades.</p>
+            <p>Ask “How much did I spend on GRAB?” and follow up with “Move those to Travel”. Check the matching purchases and choose Apply or Cancel. You can search statement text on your device, check holdings and flag possible duplicate charges. With a tool-capable model, try “Compare spending and check for duplicates”. Chat can’t delete statements, transfer money or make trades.</p>
           </details>
           <details>
             <summary>Can I choose models and set my own categories?</summary>
@@ -97,11 +97,11 @@
           </details>
           <details>
             <summary>Where do I add my OpenAI key?</summary>
-            <p>Open <a href="settings.webp?v=9" target="_blank" rel="noopener">Settings at the bottom of the sidebar</a> (⌘, on Mac). In AI Settings, select and save OpenAI, then choose Add API key (OpenAI key on Windows and Linux). Enter your key and choose Save &amp; enable. Pause OpenAI before selecting PDFs you want to process offline.</p>
+            <p>Open <a href="settings.webp?v=10" target="_blank" rel="noopener">Settings at the bottom of the sidebar</a> (⌘, on Mac). In AI Settings, select and save OpenAI, then choose Add API key (OpenAI key on Windows and Linux). Enter your key and choose Save &amp; enable. Pause OpenAI before selecting PDFs you want to process offline.</p>
           </details>
           <details>
             <summary>What does OpenAI receive?</summary>
-            <p>Ask CFO starts offline. If you choose an enabled OpenAI model for Chat, it receives your new message to interpret it. Open CFO calculates answers on your device without attaching your ledger, PDFs or chat history. Don’t include private details in your message.</p>
+            <p>Ask CFO starts offline. OpenAI chat receives your new question. If you enable summary sharing, it can also analyze months, currencies, counts, totals, category breakdowns and net worth balances. Chat never attaches transaction rows, PDF text or chat history to OpenAI requests. Don’t include private details in your question. Local Ollama can analyze matching transactions and statement excerpts on your device.</p>
             <p>Only tasks set to use an enabled OpenAI model send data. Month detection sends possible months and years with labels like “closing date.” After Next, extraction sends masked statement text for selected PDFs. Categorization sends descriptions and matching rules. This can include dates, amounts, balances, merchants and personal details the masking misses. Your system credential manager stores your key. Remove it anytime in Settings.</p>
           </details>
           <details>

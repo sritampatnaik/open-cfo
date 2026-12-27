@@ -5,11 +5,13 @@ use eframe::egui::{
 };
 use open_cfo_core::{
     Store,
+    ai::{Mode, Settings},
     chat::{Reply, Request},
 };
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 const WIDTH: f32 = 372.0;
+const MULTI_TOOL_PROMPT: &str = "Compare spending and check for duplicates";
 const PROMPTS: [&str; 4] = [
     "Where did my money go?",
     "Compare with last month",
@@ -38,6 +40,7 @@ pub struct Chat {
     pub open: bool,
     provider: &'static str,
     model: String,
+    share_summaries: bool,
     focus: bool,
     conversation: Conversation,
 }
@@ -45,17 +48,25 @@ pub struct Chat {
 impl Chat {
     pub fn toggle(&mut self, store: &Store) -> open_cfo_core::Result<()> {
         if !self.open {
-            let settings = store.ai_settings()?;
-            let (provider, model) = settings.chat_model(store.openai_mode()?);
-            if provider != self.provider || model != self.model {
-                self.clear();
-            }
-            self.provider = provider;
-            self.model = model.to_owned();
+            self.sync_settings(&store.ai_settings()?, store.openai_mode()?);
             self.focus = true;
         }
         self.open = !self.open;
         Ok(())
+    }
+
+    fn sync_settings(&mut self, settings: &Settings, mode: Mode) {
+        let (provider, model) = settings.chat_model(mode);
+        let share_summaries = settings.shares_summaries(mode);
+        if provider != self.provider
+            || model != self.model
+            || share_summaries != self.share_summaries
+        {
+            self.clear();
+            self.provider = provider;
+            self.model = model.to_owned();
+            self.share_summaries = share_summaries;
+        }
     }
 
     pub fn clear(&mut self) {
@@ -77,6 +88,7 @@ impl Chat {
             context: chat.context.clone(),
             provider: self.provider.into(),
             model: self.model.clone(),
+            share_summaries: self.share_summaries,
         }
     }
 
@@ -198,18 +210,24 @@ impl Chat {
                 "Built-in  ·  Offline. Your question stays on this device.",
             );
         } else {
-            let provider = if self.provider == "openai" {
-                "OpenAI"
-            } else {
-                "Ollama"
+            let (provider, notice) = match (self.provider, self.share_summaries) {
+                ("openai", false) => (
+                    "OpenAI",
+                    "Only your question goes to OpenAI. Your ledger and chat history stay on this device.",
+                ),
+                ("openai", true) => (
+                    "OpenAI",
+                    "OpenAI can use your question and calculated summaries. Summaries exclude merchant names, transaction rows, PDF text and chat history.",
+                ),
+                _ => (
+                    "Ollama",
+                    "Local Ollama can use your question, matching transactions and PDF excerpts. Chat history is not sent.",
+                ),
             };
             let model = format!("{provider}  ·  {}", self.model);
             ui.add(Label::new(RichText::new(&model).color(style::ACCENT)).truncate())
                 .on_hover_text(model);
-            style::caption(
-                ui,
-                "Only your question is sent. Your chat history and ledger stay on this device.",
-            );
+            style::caption(ui, notice);
         }
         ui.separator();
         let chat = &mut self.conversation;
@@ -224,7 +242,8 @@ impl Chat {
                     ui.heading("How can I help?");
                     ui.weak("Ask about your money or suggest an edit. You review each change before it’s saved.");
                     ui.add_space(4.0);
-                    for prompt in PROMPTS {
+                    let example = (self.provider != "local").then_some(MULTI_TOOL_PROMPT);
+                    for prompt in example.into_iter().chain(PROMPTS) {
                         let button = egui::Button::new(prompt)
                             .right_text(())
                             .min_size(vec2(ui.available_width(), 34.0));
@@ -344,6 +363,7 @@ impl Message {
 mod tests {
     use super::*;
     use egui::{Context, Event, Pos2, RawInput, Rect};
+    use open_cfo_core::ai::{Provider, model_options};
 
     fn enter() -> Event {
         Event::Key {
@@ -384,6 +404,7 @@ mod tests {
         let request = chat.request("2026-01", "SGD");
         assert_eq!(request.provider, "local");
         assert_eq!(request.model, "local");
+        assert!(!request.share_summaries);
         assert_eq!(request.month, "2026-01");
         assert_eq!(request.currency, "SGD");
         assert_eq!(request.question, "Show GRAB");
@@ -411,6 +432,47 @@ mod tests {
         chat.clear();
         assert!(tx.send(Err("stale".into())).is_err());
         assert!(chat.conversation.messages.is_empty());
+    }
+
+    #[test]
+    fn chat_captures_effective_consent_and_discards_stale_proposals_when_it_changes() {
+        let mut settings = Settings {
+            provider: Provider::Ollama,
+            chat_provider: Some(Provider::OpenAI),
+            ..Default::default()
+        };
+        settings.openai.chat = model_options(Provider::OpenAI).chat[1].clone();
+        let mut chat = Chat::default();
+        chat.sync_settings(&settings, Mode::Enabled);
+        chat.conversation.draft = MULTI_TOOL_PROMPT.into();
+        let request = chat.request("2026-01", "SGD");
+        assert_eq!(request.provider, "openai");
+        assert_eq!(request.model, settings.openai.chat);
+        assert!(!request.share_summaries);
+
+        chat.conversation.proposal = Some("old proposal".into());
+        chat.conversation.context = Some("old filter".into());
+        chat.sync_settings(&settings, Mode::Enabled);
+        assert!(chat.conversation.proposal.is_some());
+        settings.share_summaries = true;
+        chat.sync_settings(&settings, Mode::Enabled);
+        assert!(chat.conversation.proposal.is_none());
+        assert!(chat.conversation.messages.is_empty());
+        chat.conversation.draft = MULTI_TOOL_PROMPT.into();
+        let request = chat.request("2026-01", "SGD");
+        assert!(request.context.is_none());
+        assert!(request.share_summaries);
+
+        let (tx, rx) = mpsc::channel();
+        chat.conversation.pending = Some(rx);
+        settings.share_summaries = false;
+        chat.sync_settings(&settings, Mode::Enabled);
+        assert!(tx.send(Err("stale".into())).is_err());
+        assert!(!chat.share_summaries);
+        settings.share_summaries = true;
+        chat.sync_settings(&settings, Mode::Paused);
+        assert_eq!(chat.provider, "local");
+        assert!(!chat.share_summaries);
     }
 
     fn render(
@@ -457,6 +519,34 @@ mod tests {
     }
 
     #[test]
+    fn chat_notice_and_example_follow_the_active_model() {
+        let ctx = Context::default();
+        style::configure(&ctx);
+        let mut chat = Chat {
+            open: true,
+            ..Default::default()
+        };
+        for (provider, share, notice) in [
+            ("local", false, "Offline"),
+            ("openai", false, "Only your question"),
+            ("openai", true, "calculated summaries"),
+            ("ollama", false, "matching transactions and PDF excerpts"),
+        ] {
+            chat.provider = provider;
+            chat.share_summaries = share;
+            let (out, _) = render(&ctx, &mut chat, 1292.0, vec![]);
+            let contains = |label: &str| {
+                out.shapes.iter().any(|shape| match &shape.shape {
+                    egui::Shape::Text(text) => text.galley.text().contains(label),
+                    _ => false,
+                })
+            };
+            assert!(contains(notice), "Missing {notice}");
+            assert_eq!(contains(MULTI_TOOL_PROMPT), provider != "local");
+        }
+    }
+
+    #[test]
     fn drawer_and_docked_panel_keep_actions_visible_and_require_explicit_apply() {
         for (width, choice) in [(920.0, "Cancel"), (1292.0, "Apply")] {
             let ctx = Context::default();
@@ -471,7 +561,13 @@ mod tests {
             // Allow the modal's initial invisible sizing pass.
             render(&ctx, &mut chat, width, vec![]);
             let (out, _) = render(&ctx, &mut chat, width, vec![]);
-            for label in ["Ask CFO", "January 2026  ·  SGD", PROMPTS[0], "Send"] {
+            for label in [
+                "Ask CFO",
+                "January 2026  ·  SGD",
+                MULTI_TOOL_PROMPT,
+                PROMPTS[0],
+                "Send",
+            ] {
                 visible(&out, label, width);
             }
             assert!(ctx.memory(|m| m.has_focus(egui::Id::unique("ask-cfo-question"))));

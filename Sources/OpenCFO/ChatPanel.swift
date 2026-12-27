@@ -22,7 +22,11 @@ struct ChatPanel: View {
                         Text("Explore your finances or change categories. You’ll review each edit before it’s saved.")
                             .foregroundStyle(Color.muted).lineSpacing(2).padding(.bottom, 10)
                         suggestion("Where did my money go?", icon: "chart.pie", model: model)
-                        suggestion("Compare with last month", icon: "calendar", model: model)
+                        if model.provider == nil {
+                            suggestion("Compare with last month", icon: "calendar", model: model)
+                        } else {
+                            suggestion("Compare spending and check for duplicates", icon: "doc.on.doc", model: model)
+                        }
                         suggestion("What's my net worth?", icon: "chart.line.uptrend.xyaxis", model: model)
                         suggestion("Categorize GRAB as Travel", icon: "tag", model: model)
                     }
@@ -77,7 +81,7 @@ struct ChatPanel: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: icon).frame(width: 16).foregroundStyle(Color.action)
-                Text(text).fontWeight(.medium)
+                Text(text).fontWeight(.medium).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Color.muted)
             }
@@ -211,9 +215,7 @@ struct ChatPanel: View {
             .padding(.leading, 14).padding(.trailing, 9).padding(.vertical, 10)
             .paperCard().overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(
                 composing ? Color.action.opacity(0.65) : .clear))
-            Text(model.provider == nil
-                 ? "Chat stays in memory on this Mac. Nothing is sent to an AI model."
-                 : "Only your new prompt goes to \(model.provider == .openai ? "OpenAI" : "Ollama"). Your ledger and previous messages aren’t sent.")
+            Text(model.disclosure)
                 .font(.caption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 16)

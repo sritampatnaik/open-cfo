@@ -88,7 +88,8 @@ final class StatementTests: XCTestCase {
         XCTAssertEqual(mode, .off)
 
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
-        XCTAssertEqual(Set(object.keys), ["provider", "openai", "ollama", "rules"])
+        XCTAssertEqual(Set(object.keys), ["provider", "openai", "ollama", "rules", "shareSummaries"])
+        XCTAssertEqual(object["shareSummaries"] as? Bool, false)
         XCTAssertEqual(object["rules"] as? [[String: String]], [["contains": "GRAB", "category": "Transport"]])
         for invalid in [" ", "grab", String(repeating: "x", count: 81)] {
             var draft = saved
@@ -161,6 +162,86 @@ final class StatementTests: XCTestCase {
             _ = try await store.chat(question: "What's my net worth?", month: "", currency: "", using: .local)
             XCTFail("A stale model selection must not route a question to a new provider")
         } catch is CoreError {}
+    }
+
+    func testLegacyImportProviderChangePinsChatWithoutEnablingSharing() throws {
+        let legacy = """
+        {
+          "provider": "ollama", "rules": [],
+          "ollama": {"month": "local", "extraction": "local", "category": "local", "chat": "custom:8b"},
+          "openai": {"month": "local", "extraction": "local", "category": "local", "chat": "local"}
+        }
+        """
+        var settings = try JSONDecoder().decode(AISettings.self, from: Data(legacy.utf8))
+        XCTAssertNil(settings.chatProvider)
+        XCTAssertFalse(settings.shareSummaries)
+        XCTAssertEqual(settings.selectedChatProvider, .ollama)
+        settings.selectImportProvider(.openai)
+        XCTAssertEqual(settings.provider, .openai)
+        XCTAssertEqual(settings.chatProvider, .ollama)
+        XCTAssertEqual(settings.chatModel(mode: .enabled), ChatModel(provider: .ollama, model: "custom:8b"))
+        settings.selectedChatProvider = .openai
+        settings.selectImportProvider(.ollama)
+        XCTAssertEqual(settings.chatProvider, .openai)
+        XCTAssertEqual(settings.chatModel(mode: .enabled), .local)
+    }
+
+    func testSummaryConsentOnlyAppliesToActiveOpenAIChat() async throws {
+        let store = try StatementStore()
+        let models = try AIModels.available()
+        var settings = try await store.aiSettings()
+        let openai = try XCTUnwrap(models.openai.chat.first { $0 != "local" })
+        settings.openai.chat = openai
+        settings.ollama.chat = "custom-tools:8b"
+        settings.selectImportProvider(.ollama)
+        XCTAssertEqual(settings.chatProvider, .openai)
+        XCTAssertFalse(settings.chatModel(mode: .enabled).shareSummaries)
+        settings.shareSummaries = true
+        _ = try await store.saveAiSettings(settings)
+        let saved = try await store.aiSettings()
+        XCTAssertEqual(saved, settings)
+        XCTAssertEqual(saved.activeProvider(mode: .enabled), .ollama)
+        XCTAssertEqual(saved.chatModel(mode: .enabled), ChatModel(provider: .openai, model: openai, shareSummaries: true))
+        XCTAssertEqual(saved.chatModel(mode: .off), .local)
+        XCTAssertEqual(saved.chatModel(mode: .paused), .local)
+        let mode = try await store.openAIMode()
+        XCTAssertEqual(mode, .off)
+
+        settings.openai.chat = "local"
+        XCTAssertEqual(settings.chatModel(mode: .enabled), .local)
+        let builtIn = try await store.saveAiSettings(settings)
+        XCTAssertFalse(builtIn.shareSummaries)
+        settings.openai.chat = openai
+        settings.selectedChatProvider = .ollama
+        settings.selectImportProvider(.openai)
+        XCTAssertEqual(settings.activeProvider(mode: .enabled), .openai)
+        XCTAssertEqual(settings.chatModel(mode: .enabled), ChatModel(provider: .ollama, model: "custom-tools:8b"))
+        XCTAssertFalse(settings.chatModel(mode: .paused).shareSummaries)
+        let ollama = try await store.saveAiSettings(settings)
+        XCTAssertFalse(ollama.shareSummaries)
+        XCTAssertEqual(ollama.chatProvider, .ollama)
+        XCTAssertEqual(ollama.openai.chat, openai)
+    }
+
+    func testChatRequestIncludesBooleanSummaryConsent() throws {
+        struct Payload: Decodable {
+            let provider: String
+            let model: String
+            let shareSummaries: Bool
+        }
+        func payload(_ selection: ChatModel) throws -> Payload {
+            let input = ChatRequest(question: "Compare spending", month: "2026-01", currency: "SGD",
+                                    context: nil, using: selection)
+            return try JSONDecoder().decode(Payload.self, from: JSONEncoder().encode(input))
+        }
+        let shared = try payload(ChatModel(provider: .openai, model: "example", shareSummaries: true))
+        XCTAssertEqual(shared.provider, "openai")
+        XCTAssertEqual(shared.model, "example")
+        XCTAssertTrue(shared.shareSummaries)
+        XCTAssertFalse(try payload(ChatModel(provider: .openai, model: "example")).shareSummaries)
+        XCTAssertFalse(try payload(ChatModel(provider: .ollama, model: "custom:8b", shareSummaries: true)).shareSummaries)
+        XCTAssertFalse(try payload(.local).shareSummaries)
+        XCTAssertEqual(try payload(.local).provider, "local")
     }
 
     func testChatPreviewsAndAppliesOnlyUnchangedTransactions() async throws {

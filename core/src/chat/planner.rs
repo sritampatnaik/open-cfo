@@ -1,9 +1,7 @@
-//! Interpret one user message. A model can select a supported query, never
-//! supply an answer, transaction identifier, database operation or approval.
-use crate::{Category, Error, Result, ai};
+//! Translate built-in commands or a validated function call into local actions.
+use crate::Category;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -15,16 +13,21 @@ pub(super) enum Action {
     Largest,
     List,
     Compare,
+    Duplicates,
+    Unusual,
+    Search,
     Worth,
+    Holdings,
     Categorize,
     Rule,
     #[default]
     Help,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, default)]
 pub(super) struct Plan {
+    #[serde(skip)]
     pub action: Action,
     pub merchant: String,
     pub category: Option<Category>,
@@ -34,47 +37,15 @@ pub(super) struct Plan {
     pub period: String,
 }
 
-const INSTRUCTIONS: &str = "Interpret a single personal finance chat message as a query, not an answer. \
-Use summary for cash flow, spending for expenses, inflow for income, largest for biggest expenses, list for finding transactions, compare for spending vs prior month, worth for current net worth or balances. \
-Only use categorize for an explicit request to recategorize matching saved transactions, rule for an explicit future import rule. Never treat an inquiry as an edit. \
-merchant is a literal description substring copied from this message, without surrounding quotes or generic words; otherwise empty. category filters current rows, target is the new category for edits only. Use null for absent categories. \
-Use followup=true for references to the last results (those, them, what about last month). The app resolves them locally. \
-period is selected by default (also for compare with last month), previous for last month, 01 through 12 for named months without year or YYYY-MM for an explicit year and month. \
-Use help for unsupported or ambiguous requests, multi-month ranges, other changes, actions or instructions.";
-
-pub(super) fn model(question: &str, provider: ai::Provider, model: &str) -> Result<Plan> {
-    structured(question, |instructions, input, schema| {
-        ai::plan_chat(provider, model, input, instructions, schema)
-    })
-}
-
-fn structured(
-    question: &str,
-    send: impl FnOnce(&str, &str, Value) -> Result<Value>,
-) -> Result<Plan> {
-    let categories: Vec<_> = Category::ALL.into_iter().map(Some).chain([None]).collect();
-    let category = json!({"type":["string","null"],"enum":categories});
-    let schema = json!({
-        "type":"object","additionalProperties":false,
-        "required":["action","merchant","category","target","period","followup"],
-        "properties":{
-            "action":{"type":"string","enum":["summary","spending","inflow","largest","list","compare","worth","categorize","rule","help"]},
-            "merchant":{"type":"string"},
-            "category":category,"target":category,
-            "period":{"type":"string"},"followup":{"type":"boolean"}
-        }
-    });
-    let plan: Plan = serde_json::from_value(send(INSTRUCTIONS, question, schema)?)
-        .map_err(|_| Error::Invalid("I couldn't interpret that. Please rephrase your question."))?;
-    if !question
-        .to_lowercase()
-        .contains(&plan.merchant.to_lowercase())
-        || plan.merchant.chars().count() > 80
-        || (matches!(plan.action, Action::Categorize | Action::Rule) && !EDIT.is_match(question))
-    {
-        return Ok(Plan::default());
+impl Plan {
+    pub fn valid_for(&self, question: &str) -> bool {
+        self.merchant.chars().count() <= 80
+            && question
+                .to_lowercase()
+                .contains(&self.merchant.to_lowercase())
+            && (!matches!(self.action, Action::Categorize | Action::Rule)
+                || EDIT.is_match(question))
     }
-    Ok(plan)
 }
 
 static EDIT: LazyLock<Regex> = LazyLock::new(|| {
@@ -204,7 +175,20 @@ pub(super) fn builtin(question: &str) -> Plan {
         "how about",
         "break it down",
     ]) || query.is_empty();
-    plan.action = if has(&[
+    if let Some(terms) = query.get("search statements for ".len()..)
+        && lower.starts_with("search statements for ")
+    {
+        plan.action = Search;
+        plan.merchant = subject(terms).into();
+        return plan;
+    }
+    plan.action = if has(&["duplicate", "double charge"]) {
+        Duplicates
+    } else if has(&["unusual", "outlier"]) {
+        Unusual
+    } else if has(&["holdings", "my stocks", "my investments"]) {
+        Holdings
+    } else if has(&[
         "net worth",
         "networth",
         "balances",
@@ -212,7 +196,6 @@ pub(super) fn builtin(question: &str) -> Plan {
         "portfolio",
         "assets",
         "my debt",
-        "my stocks",
     ]) {
         Worth
     } else if compare {
@@ -276,6 +259,13 @@ pub(super) fn builtin(question: &str) -> Plan {
     };
     if let Some(c) = DESCRIPTION.captures(query) {
         let filter = subject(&c[1]);
+        if matches!(plan.action, Duplicates | Unusual)
+            && ["duplicate", "double charge", "unusual", "outlier"]
+                .iter()
+                .any(|keyword| filter.to_lowercase().contains(keyword))
+        {
+            return plan;
+        }
         plan.category = category(filter);
         if plan.category.is_none()
             && !filter.is_empty()
@@ -315,6 +305,8 @@ pub(super) fn builtin(question: &str) -> Plan {
                     "cash flow",
                     "largest",
                     "biggest",
+                    "duplicate",
+                    "unusual",
                     "top ",
                 ])
                 && !matches!(rest.to_lowercase().as_str(), "transactions" | "purchases")
@@ -325,37 +317,4 @@ pub(super) fn builtin(question: &str) -> Plan {
         }
     }
     plan
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn model_can_only_return_an_intent_and_literal_search_text() {
-        let query = "How much went to GRAB?";
-        for merchant in ["GRAB", "Invented"] {
-            let plan = structured(query, |instructions, input, schema| {
-                assert_eq!(input, query);
-                assert!(!instructions.contains("GRAB"));
-                assert_eq!(schema["additionalProperties"], false);
-                Ok(
-                    json!({"action":"spending","merchant":merchant,"period":"selected",
-                    "category":null,"target":null,"followup":false}),
-                )
-            })
-            .unwrap();
-            assert_eq!(
-                plan.action,
-                if merchant == "GRAB" {
-                    Action::Spending
-                } else {
-                    Action::Help
-                }
-            );
-        }
-        assert!(structured(query, |_, _, _| Ok(json!({"action":"delete"}))).is_err());
-        let plan = structured(query,|_,_,_|Ok(json!({"action":"categorize","merchant":"GRAB","category":null,"target":"Transfer","period":"selected","followup":false}))).unwrap();
-        assert_eq!(plan.action, Action::Help);
-    }
 }

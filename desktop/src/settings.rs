@@ -115,12 +115,15 @@ impl Settings {
         ui.horizontal(|ui| {
             ui.label(RichText::new("AI Settings").size(26.0));
             style::right(ui, |ui| {
-                let provider = self.saved.provider.to_string();
-                let imports = if active { &provider } else { "Built-in" };
-                let chat = if self.saved.chat_model(self.mode).0 == "local" {
-                    "Built-in"
+                let imports = if active {
+                    self.saved.provider.to_string()
                 } else {
-                    &provider
+                    "Built-in".into()
+                };
+                let chat = if self.saved.chat_model(self.mode).0 == "local" {
+                    "Built-in".into()
+                } else {
+                    self.saved.chat_provider().to_string()
                 };
                 ui.strong(format!(
                     "Imports: {imports}   ·   Chat: {chat}   ·   Rules: {}",
@@ -139,7 +142,7 @@ impl Settings {
             ui.add(Label::new(RichText::new(&summary).weak()).truncate())
                 .on_hover_text(summary);
         } else {
-            ui.weak("Imports run on this device. No statement data is sent to a model.");
+            ui.weak("Imports run on this device without a model.");
         }
         ui.horizontal(|ui| {
             let mode = match self.mode {
@@ -147,7 +150,7 @@ impl Settings {
                 Mode::Paused => "Paused",
                 Mode::Off => "Off",
             };
-            ui.selectable_value(&mut self.tab, Tab::Models, "Provider & models");
+            ui.selectable_value(&mut self.tab, Tab::Models, "Providers & models");
             ui.selectable_value(&mut self.tab, Tab::Rules, "Categorization rules");
             ui.selectable_value(&mut self.tab, Tab::Key, format!("OpenAI key · {mode}"));
         });
@@ -190,12 +193,15 @@ impl Settings {
                 ui.weak("Saved settings apply to new imports and chats.");
             }
             style::right(ui, |ui| {
-                let title = if self.draft.enabled(self.mode)
-                    || self.draft.chat_model(self.mode).0 != "local"
-                {
-                    format!("Save & use {}", self.draft.provider)
-                } else {
-                    "Save settings".into()
+                let imports = self.draft.enabled(self.mode);
+                let chat = self.draft.chat_model(self.mode).0 != "local";
+                let title = match (imports, chat) {
+                    (false, true) => format!("Save & use {}", self.draft.chat_provider()),
+                    (true, false) => format!("Save & use {}", self.draft.provider),
+                    (true, true) if self.draft.provider == self.draft.chat_provider() => {
+                        format!("Save & use {}", self.draft.provider)
+                    }
+                    _ => "Save settings".into(),
                 };
                 if ui.add_enabled(dirty, style::primary(&title)).clicked() {
                     self.save(store);
@@ -208,13 +214,17 @@ impl Settings {
         });
     }
 
+    fn select_import_provider(&mut self, provider: Provider) {
+        if provider != self.draft.provider {
+            // Older preferences follow imports until the first independent selection.
+            self.draft.chat_provider.get_or_insert(self.draft.provider);
+            self.draft.provider = provider;
+        }
+    }
+
     fn model_editor(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            field_label(ui, 180.0, RichText::new("LLM provider").strong());
-            ui.selectable_value(&mut self.draft.provider, Provider::OpenAI, "OpenAI");
-            ui.selectable_value(&mut self.draft.provider, Provider::Ollama, "Ollama");
-        });
-        let provider = self.draft.provider;
+        let provider = provider_picker(ui, "Import provider", self.draft.provider);
+        self.select_import_provider(provider);
         let options = model_options(provider);
         let models = match provider {
             Provider::OpenAI => &mut self.draft.openai,
@@ -228,59 +238,69 @@ impl Settings {
                 options.extraction,
             ),
             ("Categorization", &mut models.category, options.category),
-            ("Chat", &mut models.chat, options.chat),
         ] {
-            ui.horizontal(|ui| {
-                field_label(ui, 180.0, task);
-                let editable = provider == Provider::Ollama;
-                let label = if editable {
-                    "Presets"
-                } else {
-                    model_label(value)
-                };
-                ComboBox::from_id_salt(task)
-                    .width(if editable {
-                        150.0
-                    } else {
-                        ui.available_width()
-                    })
-                    .selected_text(label)
-                    .show_ui(ui, |ui| {
-                        for choice in &choices {
-                            ui.selectable_value(value, choice.clone(), model_label(choice));
-                        }
-                    });
-                if editable {
-                    ui.add(
-                        TextEdit::singleline(value)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Installed model name"),
-                    );
-                }
-            });
+            model_picker(ui, provider, task, value, choices);
         }
         ui.separator();
-        if provider == Provider::Ollama {
-            ui.label("Choose a preset or type the name of a model installed in Ollama (127.0.0.1:11434). No key or cloud models. “local” runs the task without a model.");
-        } else if self.mode != Mode::Enabled {
-            ui.label("OpenAI stays off until you enable it in the OpenAI key tab.");
+        let chat = provider_picker(ui, "Chat provider", self.draft.chat_provider());
+        if chat != self.draft.chat_provider() {
+            self.draft.chat_provider = Some(chat);
         }
-        disclosure(ui, provider);
+        let model = match chat {
+            Provider::OpenAI => &mut self.draft.openai.chat,
+            Provider::Ollama => &mut self.draft.ollama.chat,
+        };
+        model_picker(ui, chat, "Chat", model, model_options(chat).chat);
+        let openai_chat = uses_openai_chat(&self.draft);
+        if openai_chat {
+            ui.checkbox(
+                &mut self.draft.share_summaries,
+                "Share calculated summaries with OpenAI for chat",
+            );
+            openai_chat_disclosure(ui, self.draft.share_summaries);
+        } else if chat == Provider::Ollama && self.draft.ollama.chat != "local" {
+            ui.weak("Local Ollama can reason over your question and matching results, including transactions and PDF excerpts. Chat history is not sent.");
+        } else {
+            ui.weak("Built-in chat works offline. Your question stays on this device.");
+        }
+        ui.weak("Chat models must support tool calling. Try combining tasks in one question.");
+        ui.separator();
+        if provider == Provider::Ollama || chat == Provider::Ollama {
+            ui.label("Choose a preset or type a model installed in Ollama (127.0.0.1:11434). No key or cloud models. “local” runs the task without a model.");
+        }
+        if provider == Provider::OpenAI || openai_chat {
+            if self.mode != Mode::Enabled {
+                ui.label("OpenAI stays off until you enable it in the OpenAI key tab.");
+            }
+            ui.weak("OpenAI API charges apply.");
+        }
+        import_disclosure(ui, provider);
+    }
+
+    fn can_enable_openai(&self) -> bool {
+        self.saved == self.draft
+            && (self.saved.provider == Provider::OpenAI || uses_openai_chat(&self.saved))
     }
 
     fn key_editor(&mut self, ui: &mut Ui, store: &Store) {
         let configured = self.mode != Mode::Off;
-        let can_enable = self.saved.provider == Provider::OpenAI && self.saved == self.draft;
+        let can_enable = self.can_enable_openai();
         style::card().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.strong("OpenAI API key");
                 ui.hyperlink_to("Get a key", "https://platform.openai.com/api-keys");
+                ui.weak("API charges apply.");
             });
-            disclosure(ui, Provider::OpenAI);
+            if uses_openai_chat(&self.saved) {
+                openai_chat_disclosure(ui, self.saved.share_summaries);
+            }
+            if self.saved.provider == Provider::OpenAI {
+                import_disclosure(ui, Provider::OpenAI);
+            }
             if !can_enable {
                 ui.colored_label(
                     style::WARNING,
-                    "Save OpenAI as the provider and finish any pending edits before enabling it.",
+                    "Choose OpenAI for imports or select an OpenAI chat model. Save or discard pending edits before enabling the key.",
                 );
             }
             ui.add_enabled_ui(can_enable, |ui| {
@@ -363,6 +383,52 @@ fn field_label(ui: &mut Ui, width: f32, label: impl Into<egui::WidgetText>) {
     });
 }
 
+fn provider_picker(ui: &mut Ui, label: &str, mut provider: Provider) -> Provider {
+    ui.horizontal(|ui| {
+        field_label(ui, 180.0, RichText::new(label).strong());
+        ui.selectable_value(&mut provider, Provider::OpenAI, "OpenAI");
+        ui.selectable_value(&mut provider, Provider::Ollama, "Ollama");
+    });
+    provider
+}
+
+fn model_picker(
+    ui: &mut Ui,
+    provider: Provider,
+    task: &str,
+    value: &mut String,
+    choices: Vec<String>,
+) {
+    ui.horizontal(|ui| {
+        field_label(ui, 180.0, task);
+        let editable = provider == Provider::Ollama;
+        let label = if editable {
+            "Presets"
+        } else {
+            model_label(value)
+        };
+        ComboBox::from_id_salt(task)
+            .width(if editable {
+                150.0
+            } else {
+                ui.available_width()
+            })
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                for choice in &choices {
+                    ui.selectable_value(value, choice.clone(), model_label(choice));
+                }
+            });
+        if editable {
+            ui.add(
+                TextEdit::singleline(value)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Installed model name"),
+            );
+        }
+    });
+}
+
 fn model_label(value: &str) -> &str {
     if value == "local" {
         "Built-in (no AI)"
@@ -371,11 +437,23 @@ fn model_label(value: &str) -> &str {
     }
 }
 
-fn disclosure(ui: &mut Ui, provider: Provider) {
-    ui.weak(format!("Chat is offline by default. Enabling a chat model sends only the question you type to {provider}, never your ledger or chat history."));
+fn uses_openai_chat(settings: &ai::Settings) -> bool {
+    settings.chat_provider() == Provider::OpenAI && settings.openai.chat != "local"
+}
+
+fn openai_chat_disclosure(ui: &mut Ui, share_summaries: bool) {
+    if share_summaries {
+        ui.weak("For chat, OpenAI can reason over your question and calculated summaries.");
+    } else {
+        ui.weak("For chat, OpenAI receives only the question you type unless you opt into sharing summaries.");
+    }
+    ui.weak("Summaries can include months, currency, counts, totals, category breakdowns and net worth. They exclude merchant names, transaction rows, PDF text and chat history.");
+}
+
+fn import_disclosure(ui: &mut Ui, provider: Provider) {
     ui.weak(format!("For enabled import tasks, selecting PDFs can send month clues to {provider}. Next can send masked text and matching rules for checked PDFs. Original PDFs stay on this device."));
     if provider == Provider::OpenAI {
-        ui.weak("OpenAI may receive dates, amounts, balances and merchant names. Masking can miss personal details. API charges apply.");
+        ui.weak("Imports may send dates, amounts, balances and merchant names to OpenAI. Masking can miss personal details.");
     }
 }
 
@@ -463,9 +541,11 @@ mod tests {
                     &[
                         "AI Settings",
                         "Brokerages",
+                        "Import provider",
                         "Statement month",
                         "Transaction extraction",
                         "Categorization",
+                        "Chat provider",
                         "Chat",
                     ],
                     |ui| {
@@ -488,6 +568,69 @@ mod tests {
                 assert!(!settings.show(ui, &store));
             });
         }
+    }
+
+    #[test]
+    fn switching_imports_preserves_legacy_chat_and_allows_a_separate_openai_key() {
+        let store = Store::open(":memory:").unwrap();
+        let mut settings = Settings::new(Mode::Off, store.ai_settings().unwrap());
+        settings.select_import_provider(Provider::OpenAI);
+        assert_eq!(settings.draft, settings.saved);
+        settings.select_import_provider(Provider::Ollama);
+        assert_eq!(settings.draft.chat_provider, Some(Provider::OpenAI));
+        settings.save(&store);
+        assert_eq!(settings.saved.chat_model(Mode::Enabled).0, "local");
+        assert!(!settings.can_enable_openai());
+
+        settings.draft.openai.chat = model_options(Provider::OpenAI).chat[1].clone();
+        assert!(!settings.can_enable_openai());
+        settings.save(&store);
+        assert!(settings.can_enable_openai());
+        assert!(!settings.saved.shares_summaries(Mode::Enabled));
+        settings.draft.share_summaries = true;
+        assert!(!settings.can_enable_openai());
+        settings.save(&store);
+        let saved = store.ai_settings().unwrap();
+        assert_eq!(saved.provider, Provider::Ollama);
+        assert_eq!(saved.chat_model(Mode::Enabled).0, "openai");
+        assert!(saved.shares_summaries(Mode::Enabled));
+        assert_eq!(store.openai_mode().unwrap(), Mode::Off);
+        assert!(!saved.shares_summaries(Mode::Off));
+
+        let ctx = egui::Context::default();
+        style::configure(&ctx);
+        let mut settings = Settings::new(Mode::Enabled, saved);
+        crate::assert_minimum_ui(
+            &ctx,
+            &[
+                "Imports: Ollama   ·   Chat: OpenAI   ·   Rules: 0",
+                "Share calculated summaries with OpenAI for chat",
+                "Save settings",
+            ],
+            |ui| {
+                assert!(!settings.show(ui, &store));
+            },
+        );
+    }
+
+    #[test]
+    fn import_changes_never_switch_an_existing_ollama_chat_to_openai() {
+        let mut saved = ai::Settings {
+            provider: Provider::Ollama,
+            ..Default::default()
+        };
+        saved.ollama.chat = "qwen3:4b".into();
+        saved.openai.chat = model_options(Provider::OpenAI).chat[1].clone();
+        let mut settings = Settings::new(Mode::Enabled, saved);
+        settings.select_import_provider(Provider::OpenAI);
+        settings.select_import_provider(Provider::Ollama);
+        assert_eq!(settings.draft.chat_provider, Some(Provider::Ollama));
+        settings.select_import_provider(Provider::OpenAI);
+        assert_eq!(
+            settings.draft.chat_model(Mode::Enabled),
+            ("ollama", "qwen3:4b")
+        );
+        assert!(!uses_openai_chat(&settings.draft));
     }
 
     #[test]

@@ -53,9 +53,14 @@ pub fn model_options(provider: Provider) -> ModelOptions {
         month: month.map(String::from).into(),
         extraction: extraction.map(String::from).into(),
         category: month.map(String::from).into(),
-        chat: [LOCAL, extraction[0], extraction[1], extraction[2]]
-            .map(String::from)
-            .into(),
+        // Gemma 3 is useful for extraction but lacks native tool support.
+        chat: match provider {
+            Provider::OpenAI => vec![LOCAL, extraction[0], extraction[1], extraction[2]],
+            Provider::Ollama => vec![LOCAL, "qwen3:8b", "qwen3:4b"],
+        }
+        .into_iter()
+        .map(String::from)
+        .collect(),
     }
 }
 
@@ -116,6 +121,11 @@ pub struct Rule {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     pub provider: Provider,
+    // Legacy libraries used the import provider for both tasks.
+    #[serde(default, rename = "chatProvider")]
+    pub chat_provider: Option<Provider>,
+    #[serde(default, rename = "shareSummaries")]
+    pub share_summaries: bool,
     pub openai: Models,
     pub ollama: Models,
     pub rules: Vec<Rule>,
@@ -125,6 +135,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             provider: Provider::OpenAI,
+            chat_provider: None,
+            share_summaries: false,
             openai: Models::defaults(Provider::OpenAI),
             ollama: Models::defaults(Provider::Ollama),
             rules: Vec::new(),
@@ -140,12 +152,21 @@ impl Settings {
         }
     }
 
+    pub fn chat_provider(&self) -> Provider {
+        self.chat_provider.unwrap_or(self.provider)
+    }
+
+    pub fn shares_summaries(&self, mode: Mode) -> bool {
+        self.share_summaries && self.chat_model(mode).0 == "openai"
+    }
+
     /// Chat is separately opt-in, including for existing import users.
     pub fn chat_model(&self, mode: Mode) -> (&'static str, &str) {
-        let model = self.models().chat.as_str();
-        match self.provider {
-            Provider::OpenAI if mode == Mode::Enabled && model != LOCAL => ("openai", model),
-            Provider::Ollama if model != LOCAL => ("ollama", model),
+        match self.chat_provider() {
+            Provider::OpenAI if mode == Mode::Enabled && self.openai.chat != LOCAL => {
+                ("openai", &self.openai.chat)
+            }
+            Provider::Ollama if self.ollama.chat != LOCAL => ("ollama", &self.ollama.chat),
             _ => (LOCAL, LOCAL),
         }
     }
@@ -162,6 +183,9 @@ impl Settings {
     pub(crate) fn normalized(mut self) -> Result<Self> {
         self.openai.validate(Provider::OpenAI)?;
         self.ollama.validate(Provider::Ollama)?;
+        if self.chat_provider() != Provider::OpenAI || self.openai.chat == LOCAL {
+            self.share_summaries = false;
+        }
         if self.rules.len() > 50 {
             return Err(Error::Invalid("Keep up to 50 category rules."));
         }

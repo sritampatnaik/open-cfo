@@ -5,11 +5,11 @@ use eframe::egui::{
 use open_cfo_core::{Category, month_bounds};
 
 pub const PAPER: Color32 = Color32::WHITE;
-const SIDEBAR: Color32 = Color32::from_rgb(251, 252, 253);
+pub const SIDEBAR: Color32 = Color32::from_rgb(251, 252, 253);
 pub const INK: Color32 = Color32::from_rgb(30, 30, 42);
 pub const ACCENT: Color32 = Color32::from_rgb(79, 97, 227);
 pub const MUTED: Color32 = Color32::from_rgb(96, 97, 111);
-const SELECTION: Color32 = Color32::from_rgb(238, 239, 244);
+pub const SELECTION: Color32 = Color32::from_rgb(238, 239, 244);
 const LINE: Color32 = Color32::from_rgb(233, 234, 240);
 pub const WARNING: Color32 = Color32::from_rgb(153, 88, 22);
 pub const ERROR: Color32 = Color32::from_rgb(181, 54, 83);

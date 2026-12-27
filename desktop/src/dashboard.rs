@@ -1,3 +1,4 @@
+use crate::chat::Chat;
 use crate::overview;
 use crate::portfolio::Portfolio;
 use crate::style::{self, money, month_label};
@@ -9,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub enum Action {
     None,
+    ToggleChat,
+    ApplyChat(String),
     Settings,
     Import,
     Export(usize),
@@ -38,6 +41,7 @@ impl Page {
 
 #[derive(Default)]
 pub struct Dashboard {
+    pub chat: Chat,
     page: Page,
     portfolio: Portfolio,
     month: String,
@@ -50,6 +54,7 @@ pub struct Dashboard {
 
 impl Dashboard {
     pub fn settings_closed(&mut self) {
+        self.chat = Chat::default();
         self.portfolio.invalidate();
     }
 
@@ -76,6 +81,7 @@ impl Dashboard {
     }
 
     fn select_month(&mut self, statements: &[Statement]) {
+        self.chat.clear();
         let available = months(statements);
         if !available.contains(&self.month) {
             self.month = available.into_iter().next().unwrap_or_default();
@@ -107,7 +113,9 @@ impl Dashboard {
                 response
             })
             .inner;
-        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
+        if !self.chat.overlay(ui)
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K))
+        {
             search.request_focus();
         }
         if search.changed() && matches!(self.page, Page::Overview | Page::NetWorth) {
@@ -126,7 +134,7 @@ impl Dashboard {
         }
         ui.add_space(19.0);
         ScrollArea::vertical()
-            .max_height((ui.available_height() - 42.0).max(0.0))
+            .max_height((ui.available_height() - 79.0).max(0.0))
             .show(ui, |ui| {
                 if self.page == Page::NetWorth {
                     return;
@@ -164,20 +172,28 @@ impl Dashboard {
             if style::nav(ui, "⚙   Settings", false) {
                 *action = Action::Settings;
             }
+            if style::nav(ui, "✦   Ask CFO", self.chat.open) {
+                *action = Action::ToggleChat;
+            }
         });
     }
 
     pub fn show(&mut self, ui: &mut Ui, statements: &[Statement], store: &Store) -> Action {
         self.portfolio.poll(store);
+        if self.portfolio.take_changed() {
+            self.chat.clear();
+        }
         // Net Worth has local-only report imports. Don't open the optional
         // AI-backed bank importer while reviewing investment balances.
         let mut action = if self.page != Page::NetWorth
+            && !self.chat.overlay(ui)
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O))
         {
             Action::Import
         } else {
             Action::None
         };
+        let proposal = self.chat.show(ui, &self.month, &self.currency);
         style::sidebar(ui, |ui| self.sidebar(ui, statements, &mut action));
         CentralPanel::no_frame()
             .frame(style::page())
@@ -231,6 +247,7 @@ impl Dashboard {
                                         .selectable_value(&mut self.currency, code.clone(), code)
                                         .changed()
                                     {
+                                        self.chat.clear();
                                         self.navigate(self.page, None);
                                     }
                                 }
@@ -242,7 +259,7 @@ impl Dashboard {
                 ui.add_space(5.0);
                 self.content(ui, statements, &mut action);
             });
-        action
+        proposal.map_or(action, Action::ApplyChat)
     }
 
     fn content(&mut self, ui: &mut Ui, statements: &[Statement], action: &mut Action) {
@@ -466,6 +483,25 @@ mod tests {
     use super::*;
     use crate::review::{Decision, Review};
     use open_cfo_core::worth::{Change, Kind, Position};
+
+    #[test]
+    fn ask_cfo_is_reachable_without_statements_at_minimum_window_size() {
+        let store = Store::open(":memory:").unwrap();
+        let ctx = egui::Context::default();
+        style::configure(&ctx);
+        let mut board = Dashboard::default();
+        crate::assert_minimum_ui(&ctx, &["✦   Ask CFO", "⚙   Settings"], |ui| {
+            assert!(matches!(board.show(ui, &[], &store), Action::None));
+        });
+        board.chat.toggle(&store).unwrap();
+        // The first frame sizes the drawer.
+        crate::assert_minimum_ui(&ctx, &[], |ui| {
+            assert!(matches!(board.show(ui, &[], &store), Action::None));
+        });
+        crate::assert_minimum_ui(&ctx, &["Ask CFO", "What’s my net worth?", "Send"], |ui| {
+            assert!(matches!(board.show(ui, &[], &store), Action::None));
+        });
+    }
 
     #[test]
     fn net_worth_without_statements_at_minimum_window_size() {

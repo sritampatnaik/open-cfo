@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod brokerages;
+mod chat;
 mod dashboard;
 mod import;
 mod overview;
@@ -166,6 +167,16 @@ impl Workspace {
                 .add_filter("PDF", &["pdf"])
         };
         match action {
+            Action::ToggleChat => self.dashboard.chat.toggle(&self.store)?,
+            Action::ApplyChat(proposal) => {
+                let result = self.store.apply_chat(&proposal);
+                let applied = result.is_ok();
+                self.dashboard.chat.applied(result);
+                if applied {
+                    self.statements = self.store.all()?;
+                    self.dashboard.refresh(&self.statements);
+                }
+            }
             Action::Settings => {
                 self.settings = Some(settings::Settings::new(
                     self.store.openai_mode()?,
@@ -205,6 +216,7 @@ impl Workspace {
                 revised.entries[row].category = category;
                 self.store.update(&revised)?;
                 self.statements[index] = revised;
+                self.dashboard.chat.clear();
                 self.dashboard.refresh(&self.statements);
             }
             Action::None => {}

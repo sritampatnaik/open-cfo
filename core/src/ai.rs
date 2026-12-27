@@ -66,7 +66,9 @@ impl ParseResult {
                         .retain(|w| w == "Confirm the statement period.");
                 }
                 match (models.extraction.as_str(), models.category.as_str()) {
-                    (LOCAL, _) => format!("Local extraction · {provider} categorization"),
+                    (LOCAL, _) => format!(
+                        "Local extraction · {provider} categorization for eligible descriptions only"
+                    ),
                     (_, LOCAL) => format!("{provider} extraction · local categorization"),
                     _ => format!("Extracted and categorized by {provider}."),
                 }
@@ -98,17 +100,13 @@ fn provider_key(provider: Provider) -> Result<Option<String>> {
     }
 }
 
-fn transport(
-    key: Option<&str>,
-    timeout: u64,
-) -> Result<impl FnMut(&'static str, Value) -> Result<Value> + '_> {
-    let remote = key.map(|key| client(key, timeout)).transpose()?;
-    let mut local = structured::local_client(timeout);
-    Ok(move |endpoint, body| match &remote {
-        Some(send) if matches!(endpoint, RESPONSES | DECISIONS) => send(endpoint, body),
-        Some(_) => Err(INVALID),
-        None => local(endpoint, body),
-    })
+type Sender<'a> = Box<dyn FnMut(&'static str, Value) -> Result<Value> + 'a>;
+
+fn transport(key: Option<&str>, timeout: u64) -> Result<Sender<'_>> {
+    match key {
+        Some(key) => Ok(Box::new(client(key, timeout)?)),
+        None => Ok(Box::new(structured::local_client(timeout))),
+    }
 }
 
 const MONTH_INSTRUCTIONS: &str = "Choose the statement closing month. Dates within each label are in printed order. Prefer the end of the billing period, then a closing or statement month. Choose unknown if unclear.";
@@ -118,7 +116,7 @@ pub(crate) fn choose_month(cues: &[parser::MonthCue], settings: &Settings) -> Re
     select_month(cues, settings, transport(key.as_deref(), 10)?)
 }
 
-fn select_month(
+pub(crate) fn select_month(
     cues: &[parser::MonthCue],
     settings: &Settings,
     send: impl FnMut(&'static str, Value) -> Result<Value>,
@@ -224,6 +222,9 @@ fn client(key: &str, timeout: u64) -> Result<impl Fn(&'static str, Value) -> Res
         .build()
         .into();
     Ok(move |endpoint: &'static str, body| {
+        if !matches!(endpoint, RESPONSES | DECISIONS) {
+            return Err(INVALID);
+        }
         // Never display or log transport details, error bodies or request headers.
         let mut response = agent
             .post(endpoint)

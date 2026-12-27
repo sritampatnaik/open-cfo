@@ -153,7 +153,10 @@ impl Settings {
             if rule.contains.is_empty()
                 || rule.contains.chars().count() > 80
                 || rule.contains.chars().any(char::is_control)
-                || rule.contains.contains("sk-") && rule.contains.len() >= 20
+                || rule
+                    .contains
+                    .split_whitespace()
+                    .any(|word| word.starts_with("sk-") && word.len() >= 20)
             {
                 return Err(Error::Invalid(
                     "Enter 1–80 characters of description text per rule, without API keys or line breaks.",

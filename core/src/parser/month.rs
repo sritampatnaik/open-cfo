@@ -288,6 +288,50 @@ mod tests {
     }
 
     #[test]
+    fn structured_month_models_receive_only_cues_and_must_choose_a_candidate() {
+        let mut settings = ai::Settings::default();
+        settings.openai.month = "gpt-6.1-terra".into();
+        settings.rules.push(ai::Rule {
+            contains: "GRAB".into(),
+            category: crate::Category::Transport,
+        });
+        let text = "DBS USD\nStatement period March 2026 to April 2026\n01 Apr GRAB -3.50";
+        for provider in [ai::Provider::OpenAI, ai::Provider::Ollama] {
+            settings.provider = provider;
+            for month in ["2026-03", "2026-07", "unknown"] {
+                let hint = preview_with_settings(text, "private.pdf", &settings, true, |cues| {
+                    ai::select_month(cues, &settings, |endpoint, body| {
+                        assert_eq!(body["model"], settings.models().month);
+                        for private in ["DBS", "USD", "GRAB", "3.50", "private.pdf"] {
+                            assert!(!body.to_string().contains(private));
+                        }
+                        let result = json!({"month":month}).to_string();
+                        Ok(match provider {
+                            ai::Provider::OpenAI => {
+                                assert!(endpoint.ends_with("/responses"));
+                                assert_eq!(body["store"], false);
+                                json!({"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":result}]}]})
+                            }
+                            ai::Provider::Ollama => {
+                                assert!(endpoint.ends_with("/api/chat"));
+                                json!({"done":true,"message":{"role":"assistant","content":result}})
+                            }
+                        })
+                    })
+                });
+                assert_eq!(hint.currency, "USD");
+                if month == "2026-03" {
+                    assert_eq!(hint.source, provider.to_string());
+                    assert_eq!(hint.month, month);
+                } else {
+                    assert_eq!(hint.source, "Local fallback");
+                    assert_eq!(hint.month, "2026-04");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn calendar_bounds_are_strict_and_include_leap_days() {
         for bad in [
             "",

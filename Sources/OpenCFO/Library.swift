@@ -137,13 +137,19 @@ final class Library {
         aiSettings = try await store.saveAiSettings(settings)
     }
 
-    func ask(_ question: String, context: String?, using model: ChatModel) async throws -> ChatReply {
+    func ask(_ question: String, context: String?, using model: ChatModel,
+             progress: (String) -> Void) async throws -> ChatReply {
         guard ready else { throw CocoaError(.fileReadUnknown) }
         // A model round trip must not block the actor that saves settings:
         // the core rechecks permission before each follow-up request.
         let chatStore = try StatementStore.local()
-        return try await chatStore.chat(question: question, month: month ?? "", currency: currency,
-                                        context: context, using: model)
+        let (steps, continuation) = AsyncStream<String>.makeStream()
+        let scope = (month ?? "", currency)
+        async let reply = chatStore.chat(question: question, month: scope.0, currency: scope.1,
+                                         context: context, using: model, progress: continuation)
+        // Drain in order before returning, even if all the steps fit in one UI frame.
+        for await step in steps { progress(step) }
+        return try await reply
     }
 
     func applyChat(_ proposal: String) async throws -> String {

@@ -43,6 +43,23 @@ enum RustCore {
         try JSONDecoder().decode(Output.self, from: raw(op, input))
     }
 
+    static func chat(_ input: ChatRequest, store: OpaquePointer,
+                     progress: AsyncStream<String>.Continuation) throws -> Data {
+        let request = try JSONEncoder().encode(input)
+        // Rust only calls back inside cfo_chat. Copy the bytes before yielding;
+        // neither borrowed pointer crosses the hop to the UI.
+        return try withUnsafePointer(to: progress) { context in
+            try request.withUnsafeBytes { bytes in
+                try unpack(cfo_chat(store, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, {
+                    context, bytes, count in
+                    guard let context, let bytes else { return }
+                    let stream = context.assumingMemoryBound(to: AsyncStream<String>.Continuation.self).pointee
+                    stream.yield(String(decoding: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self))
+                }, context))
+            }
+        }
+    }
+
     static func digest(_ data: Data) throws -> String {
         try JSONDecoder().decode(String.self, from: raw("digest", nil as String?, pdf: data))
     }
@@ -102,9 +119,14 @@ public actor StatementStore {
         try JSONDecoder().decode(AISettings.self, from: RustCore.raw("saveAiSettings", settings, store: handle))
     }
 
+    /// When supplied, the per-request progress stream finishes on success or failure.
     public func chat(question: String, month: String, currency: String, context: String? = nil,
-                     using model: ChatModel) throws -> ChatReply {
+                     using model: ChatModel, progress: AsyncStream<String>.Continuation? = nil) throws -> ChatReply {
+        defer { progress?.finish() }
         let input = ChatRequest(question: question, month: month, currency: currency, context: context, using: model)
+        if let progress {
+            return try JSONDecoder().decode(ChatReply.self, from: RustCore.chat(input, store: handle, progress: progress))
+        }
         return try JSONDecoder().decode(ChatReply.self, from: RustCore.raw("chat", input, store: handle))
     }
 

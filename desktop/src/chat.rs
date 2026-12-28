@@ -13,16 +13,21 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 const WIDTH: f32 = 372.0;
 const MULTI_TOOL_PROMPT: &str = "Compare spending and check for duplicates";
 const PROMPTS: [&str; 4] = [
-    "Where did my money go?",
-    "Compare with last month",
+    "Spending by category this year",
+    "Search statements for ride sharing",
     "What’s my net worth?",
     "Categorize GRAB as Travel",
 ];
 
 enum Message {
     Question(String),
-    Answer(String, Vec<String>),
+    Answer(String, Vec<String>, Vec<&'static str>),
     Error(String),
+}
+
+enum Update {
+    Step(&'static str),
+    Finished(Result<Reply, String>),
 }
 
 #[derive(Default)]
@@ -31,7 +36,8 @@ struct Conversation {
     draft: String,
     context: Option<String>,
     proposal: Option<String>,
-    pending: Option<Receiver<Result<Reply, String>>>,
+    pending: Option<Receiver<Update>>,
+    steps: Vec<&'static str>,
     reveal_latest: bool,
 }
 
@@ -70,7 +76,7 @@ impl Chat {
     }
 
     pub fn clear(&mut self) {
-        // Dropping the receiver also discards late answers (including proposals)
+        // Dropping the receiver discards late steps and replies (including proposals)
         // from a previous month, currency or version of the ledger.
         self.conversation = Conversation::default();
     }
@@ -85,7 +91,8 @@ impl Chat {
             question,
             month: month.into(),
             currency: currency.into(),
-            context: chat.context.clone(),
+            // Only a successful answer can re-establish the target of “those”.
+            context: chat.context.take(),
             provider: self.provider.into(),
             model: self.model.clone(),
             share_summaries: self.share_summaries,
@@ -97,11 +104,17 @@ impl Chat {
         match std::thread::Builder::new()
             .name("ask-cfo".into())
             .spawn(move || {
+                let publish = |update| {
+                    if tx.send(update).is_ok() {
+                        ctx.request_repaint();
+                    }
+                };
                 let reply = Store::local()
-                    .and_then(|store| store.chat(request))
+                    .and_then(|store| {
+                        store.chat_with_progress(request, |step| publish(Update::Step(step)))
+                    })
                     .map_err(|error| error.to_string());
-                let _ = tx.send(reply);
-                ctx.request_repaint();
+                publish(Update::Finished(reply));
             }) {
             Ok(_) => self.conversation.pending = Some(rx),
             Err(error) => self
@@ -114,18 +127,26 @@ impl Chat {
     fn poll(&mut self) {
         let chat = &mut self.conversation;
         let Some(rx) = &chat.pending else { return };
-        let result = match rx.try_recv() {
-            Ok(reply) => reply,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("The chat request stopped. Try again.".into()),
+        // A local answer can arrive in the same frame as all its steps.
+        let result = loop {
+            match rx.try_recv() {
+                Ok(Update::Step(step)) => chat.steps.push(step),
+                Ok(Update::Finished(reply)) => break reply,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    break Err("The chat request stopped. Try again.".into());
+                }
+            }
         };
+        let steps = std::mem::take(&mut chat.steps);
         chat.pending = None;
         chat.reveal_latest = true;
         match result {
             Ok(reply) => {
                 chat.context = reply.context;
                 chat.proposal = reply.proposal;
-                chat.messages.push(Message::Answer(reply.text, reply.lines));
+                chat.messages
+                    .push(Message::Answer(reply.text, reply.lines, steps));
             }
             Err(error) => chat.messages.push(Message::Error(error)),
         }
@@ -135,7 +156,7 @@ impl Chat {
         let chat = &mut self.conversation;
         chat.context = None;
         chat.messages.push(match result {
-            Ok(text) => Message::Answer(text, Vec::new()),
+            Ok(text) => Message::Answer(text, Vec::new(), Vec::new()),
             Err(error) => Message::Error(error.to_string()),
         });
         chat.reveal_latest = true;
@@ -258,12 +279,12 @@ impl Chat {
                     if chat.reveal_latest && index + 1 == chat.messages.len() {
                         ui.scroll_to_cursor(Some(Align::TOP));
                     }
-                    message.show(ui);
+                    message.show(ui, index);
                 }
                 if chat.pending.is_some() {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.weak("Thinking…");
+                        ui.weak(chat.steps.last().copied().unwrap_or("Opening ledger…"));
                     });
                 }
             });
@@ -279,6 +300,7 @@ impl Chat {
                             chat.proposal = None;
                             chat.messages.push(Message::Answer(
                                 "Canceled. Nothing changed.".into(),
+                                Vec::new(),
                                 Vec::new(),
                             ));
                             chat.reveal_latest = true;
@@ -330,7 +352,7 @@ impl Chat {
 }
 
 impl Message {
-    fn show(&self, ui: &mut Ui) {
+    fn show(&self, ui: &mut Ui, index: usize) {
         match self {
             Self::Question(text) => {
                 Frame::NONE
@@ -342,10 +364,26 @@ impl Message {
                         ui.add(Label::new(text).wrap());
                     });
             }
-            Self::Answer(text, lines) => {
+            Self::Answer(text, lines, steps) => {
                 style::card().inner_margin(12).show(ui, |ui| {
                     ui.label(RichText::new("CFO").color(style::ACCENT).strong());
                     ui.add(Label::new(text).wrap());
+                    if !steps.is_empty() {
+                        let count = steps.len();
+                        let unit = if count == 1 { "step" } else { "steps" };
+                        egui::CollapsingHeader::new(
+                            RichText::new(format!("{count} {unit}"))
+                                .small()
+                                .color(style::MUTED),
+                        )
+                        .id_salt(("chat-steps", index))
+                        .show(ui, |ui| {
+                            for (i, step) in steps.iter().enumerate() {
+                                let title = step.trim_end_matches('…');
+                                style::caption(ui, &format!("{}. {title}", i + 1));
+                            }
+                        });
+                    }
                     for line in lines {
                         ui.separator();
                         ui.add(Label::new(line).wrap());
@@ -415,22 +453,23 @@ mod tests {
             &mut chat,
             vec![Event::Text("Move those to Dining".into()), enter()]
         ));
-        tx.send(Ok(Reply {
+        tx.send(Update::Finished(Ok(Reply {
             text: "Matching transactions".into(),
             lines: vec!["GRAB".into()],
             context: Some("opaque".into()),
             proposal: None,
-        }))
+        })))
         .unwrap();
         chat.poll();
         assert!(compose(&mut chat, vec![enter()]));
         let request = chat.request("2026-01", "SGD");
         assert_eq!(request.question, "Move those to Dining");
         assert_eq!(request.context.as_deref(), Some("opaque"));
+        assert!(chat.conversation.context.is_none());
         let (tx, rx) = mpsc::channel();
         chat.conversation.pending = Some(rx);
         chat.clear();
-        assert!(tx.send(Err("stale".into())).is_err());
+        assert!(tx.send(Update::Finished(Err("stale".into()))).is_err());
         assert!(chat.conversation.messages.is_empty());
     }
 
@@ -467,7 +506,7 @@ mod tests {
         chat.conversation.pending = Some(rx);
         settings.share_summaries = false;
         chat.sync_settings(&settings, Mode::Enabled);
-        assert!(tx.send(Err("stale".into())).is_err());
+        assert!(tx.send(Update::Step("Reviewing tool results…")).is_err());
         assert!(!chat.share_summaries);
         settings.share_summaries = true;
         chat.sync_settings(&settings, Mode::Paused);
@@ -518,6 +557,19 @@ mod tests {
         panic!("Missing {label}");
     }
 
+    fn click(pos: Pos2) -> Vec<Event> {
+        let mut events = vec![Event::PointerMoved(pos)];
+        for pressed in [true, false] {
+            events.push(Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        events
+    }
+
     #[test]
     fn chat_notice_and_example_follow_the_active_model() {
         let ctx = Context::default();
@@ -542,8 +594,59 @@ mod tests {
                 })
             };
             assert!(contains(notice), "Missing {notice}");
+            assert!(contains("Spending by category this year"));
+            assert!(contains("Search statements for ride sharing"));
             assert_eq!(contains(MULTI_TOOL_PROMPT), provider != "local");
         }
+    }
+
+    #[test]
+    fn steps_are_live_then_collapsed_and_late_updates_are_discarded() {
+        let ctx = Context::default();
+        style::configure(&ctx);
+        let mut chat = Chat {
+            open: true,
+            provider: "ollama",
+            ..Default::default()
+        };
+        let width = 1292.0;
+        let (tx, rx) = mpsc::channel();
+        chat.conversation.draft = MULTI_TOOL_PROMPT.into();
+        chat.request("2026-01", "SGD");
+        chat.conversation.pending = Some(rx);
+        let model = "Asking local Ollama to choose tools…";
+        let first = "Comparing spending…";
+        let second = "Checking for duplicate charges…";
+        for step in [model, first] {
+            tx.send(Update::Step(step)).unwrap();
+            let (out, _) = render(&ctx, &mut chat, width, vec![]);
+            visible(&out, step, width);
+            assert!(chat.conversation.pending.is_some());
+        }
+        tx.send(Update::Step(second)).unwrap();
+        tx.send(Update::Finished(Ok(Reply::default()))).unwrap();
+        let (out, _) = render(&ctx, &mut chat, width, vec![]);
+        let header = visible(&out, "3 steps", width);
+        assert!(chat.conversation.pending.is_none());
+        assert!(chat.conversation.steps.is_empty());
+        render(&ctx, &mut chat, width, click(header));
+        // Let the disclosure finish expanding in the simulated frames.
+        for _ in 0..12 {
+            render(&ctx, &mut chat, width, vec![]);
+        }
+        let (out, _) = render(&ctx, &mut chat, width, vec![]);
+        visible(&out, "1. Asking local Ollama to choose tools", width);
+        visible(&out, "2. Comparing spending", width);
+        visible(&out, "3. Checking for duplicate charges", width);
+
+        let (tx, rx) = mpsc::channel();
+        chat.conversation.pending = Some(rx);
+        tx.send(Update::Step(model)).unwrap();
+        chat.poll();
+        chat.clear();
+        assert!(chat.conversation.steps.is_empty());
+        assert!(tx.send(Update::Step(second)).is_err());
+        assert!(tx.send(Update::Finished(Ok(Reply::default()))).is_err());
     }
 
     #[test]
@@ -580,6 +683,7 @@ mod tests {
             chat.conversation.messages = vec![Message::Answer(
                 "Review these changes".into(),
                 (1..=50).map(line).collect(),
+                Vec::new(),
             )];
             chat.conversation.proposal = Some("opaque proposal".into());
             let (out, apply) = render(&ctx, &mut chat, width, vec![enter()]);
@@ -605,16 +709,7 @@ mod tests {
             let (out, _) = render(&ctx, &mut chat, width, vec![]);
             visible(&out, &line(50), width);
             let pos = visible(&out, choice, width);
-            let mut click = vec![Event::PointerMoved(pos)];
-            for pressed in [true, false] {
-                click.push(Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                });
-            }
-            let (_, apply) = render(&ctx, &mut chat, width, click);
+            let (_, apply) = render(&ctx, &mut chat, width, click(pos));
             assert_eq!(
                 apply.as_deref(),
                 (choice == "Apply").then_some("opaque proposal")

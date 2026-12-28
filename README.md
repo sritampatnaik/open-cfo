@@ -198,8 +198,10 @@ Overlapping periods are not automatically reconciled.
 
 Choose **Ask CFO** in the toolbar (⌘J on Mac) or the Windows/Linux sidebar.
 The panel on the right starts with your selected month and currency. It uses
-transaction dates, not statement filing months, and ignores search and
-category filters. Net worth is the current snapshot, not a historical total.
+transaction dates, not statement filing months, and ignores filters in the
+Transactions view. Net worth is the current snapshot, not a historical total.
+The progress label follows actual operations, like searching statements or
+calculating totals. Expand **steps** on an answer to review what ran.
 
 - Ask “Where did my money go?”, “Compare with last month”, “What were my
   biggest expenses?” or “What’s my net worth?”.
@@ -211,6 +213,23 @@ category filters. Net worth is the current snapshot, not a historical total.
   charges, excluding transfers and positive refunds. The breakdown shows
   only months with imported activity; missing months are unknown, not zero.
   Ask about one month to preview edits.
+- Combine filters: “Spending on Grab over $10 from 2026-01-10 to 2026-03-15
+  by bank”, “Income from DBS by month in Q1 2026” or “Compare spending
+  by category in January 2026 vs December 2025”. Dates are inclusive.
+  “Last 3 months” starts on the first of the month two months before today.
+  Comparisons subtract the second period from the first, and flag missing
+  activity instead of assuming a zero. Only imported transactions count.
+- Group by month, category, bank, or merchant (the full saved description,
+  ignoring case). Use `bank "My Bank"` for a custom bank name. Thresholds
+  like “over $10” or “at least 10.50” apply to individual transaction
+  magnitudes in the selected currency. Group details and transaction lists
+  show up to 24 rows per period; totals include **all** matches.
+- Try “How much did I spend on Grab this year?” → “Break it down by
+  category” → “Only dining” → “Show those transactions”. To revisit an
+  earlier query after changing topics, ask “Go back to Grab”. Ask CFO
+  remembers up to eight distinct filters in memory and recalculates from
+  local data. It doesn't attach filter history or the transcript to prompts.
+  Grouped, concept-based and range queries are read-only.
 - Try “How much did I spend on GRAB?” then “Move those to Travel”. Description
   matching ignores case and includes substrings such as GRABFOOD. Review the
   exact rows and their old and new categories, then **Apply** or **Cancel**.
@@ -249,6 +268,10 @@ imports offline, choose local models or built-in tasks before enabling the key.
 
 With a tool-capable model, try “Compare spending, check for duplicates and
 flag unusual charges.” The model can combine up to six native Rust tool calls.
+If the built-in parser recognizes the dates and filters but not the phrasing,
+the selected model can request a read-only `query`. Rust validates literal
+filter values against the question and keeps locally resolved constraints.
+Flexible reports aren't sent back to OpenAI, even with sharing enabled.
 Ollama and opted-in OpenAI analysis can use up to four model requests per
 question. Check generated explanations against the local results shown below
 them. Ask separately for an edit: only the initial request can propose one,
@@ -260,8 +283,13 @@ question like “How much did I spend on Grab?”. It never retries an edit or
 switches to a different model provider. If later requests fail, you still
 get the completed local results.
 
-Statement retrieval uses sparse TF-IDF word vectors on this device, not a
-cloud embedding service or MCP server. It favors exact phrases and returns
+Statement retrieval combines sparse TF-IDF word vectors with a built-in
+finance vocabulary on this device. Try “Search statements for ride sharing”
+to find related descriptions such as Grab and Gojek, or “Spending on ride
+sharing by merchant this year” to review which descriptions counted.
+Concept matches are estimates based on known terms, not a general-purpose
+embedding model. No cloud embedding service or MCP server is needed.
+Search favors exact phrases and returns
 up to five matches, with a partial-results notice at the 12-statement or
 8,000-passage limit. The temporary index is discarded after the search.
 Use transaction queries, not text search, for exact totals.

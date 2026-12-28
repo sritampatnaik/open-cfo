@@ -292,11 +292,26 @@ final class StatementTests: XCTestCase {
             Entry(date: "\(year)-01-01", detail: "Grab ride", cents: -500, category: .transport)
         ]
         try await store.insert(statement, pdf: pdf)
+        let (steps, progress) = AsyncStream<String>.makeStream()
         let answer = try await store.chat(question: "how much did I spend on grab this whole year",
-                                          month: "\(year - 1)-12", currency: "SGD", using: .local)
+                                          month: "\(year - 1)-12", currency: "SGD", using: .local, progress: progress)
+        var history: [String] = []
+        for await step in steps { history.append(step) }
+        XCTAssertEqual(history, ["Reading your question…", "Calculating totals…"])
         XCTAssertTrue(answer.text.contains("Spent 14.00"))
         XCTAssertEqual(answer.lines, ["Jan \(year)   14.00"])
         XCTAssertNil(answer.proposal)
+    }
+
+    func testRejectedChatFinishesProgressWithoutLeakingIntoNextRequest() async throws {
+        let store = try StatementStore()
+        let (steps, progress) = AsyncStream<String>.makeStream()
+        do {
+            _ = try await store.chat(question: "", month: "", currency: "", using: .local, progress: progress)
+            XCTFail("Expected an empty question to fail")
+        } catch is CoreError {}
+        _ = try await store.chat(question: "What's my net worth?", month: "", currency: "", using: .local)
+        for await _ in steps { XCTFail("Unexpected progress for a rejected question") }
     }
 
     func testChatPreviewsAndAppliesOnlyUnchangedTransactions() async throws {

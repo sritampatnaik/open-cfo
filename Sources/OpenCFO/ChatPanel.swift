@@ -21,10 +21,9 @@ struct ChatPanel: View {
                         Text("How can I help?").font(.system(size: 22, weight: .medium)).tracking(-0.5)
                         Text("Explore your finances or change categories. You’ll review each edit before it’s saved.")
                             .foregroundStyle(Color.muted).lineSpacing(2).padding(.bottom, 10)
-                        suggestion("Where did my money go?", icon: "chart.pie", model: model)
-                        if model.provider == nil {
-                            suggestion("Compare with last month", icon: "calendar", model: model)
-                        } else {
+                        suggestion("Spending by category this year", icon: "chart.pie", model: model)
+                        suggestion("Search statements for ride sharing", icon: "doc.text.magnifyingglass", model: model)
+                        if model.provider != nil {
                             suggestion("Compare spending and check for duplicates", icon: "doc.on.doc", model: model)
                         }
                         suggestion("What's my net worth?", icon: "chart.line.uptrend.xyaxis", model: model)
@@ -100,7 +99,7 @@ struct ChatPanel: View {
                     if chat.waiting || chat.applying {
                         HStack {
                             ProgressView().controlSize(.small)
-                            Text(chat.applying ? "Applying changes…" : "Thinking…")
+                            Text(chat.applying ? "Applying changes…" : chat.steps.last ?? "Opening ledger…")
                                 .font(.callout).foregroundStyle(Color.muted)
                         }
                     }
@@ -141,6 +140,15 @@ struct ChatPanel: View {
                     }
                 }
                 Text(verbatim: message.text).lineSpacing(2).textSelection(.enabled)
+                if !message.steps.isEmpty {
+                    DisclosureGroup(message.steps.count == 1 ? "1 step" : "\(message.steps.count) steps") {
+                        ForEach(message.steps.indices, id: \.self) { index in
+                            let title = message.steps[index].trimmingCharacters(in: CharacterSet(charactersIn: "…"))
+                            Text("\(index + 1). \(title)").frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .font(.caption).foregroundStyle(Color.muted)
+                }
                 if !message.lines.isEmpty {
                     breakdown(message.lines)
                 }

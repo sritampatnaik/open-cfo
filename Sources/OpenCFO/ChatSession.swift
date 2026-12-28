@@ -9,10 +9,12 @@ final class ChatSession {
         let kind: Kind
         let text: String
         var lines: [String] = []
+        var steps: [String] = []
     }
 
     var draft = ""
     private(set) var messages: [Message] = []
+    private(set) var steps: [String] = []
     private(set) var applying = false
     private var context: String?
     private var proposal: String?
@@ -22,6 +24,7 @@ final class ChatSession {
 
     func clear() {
         messages.removeAll()
+        steps.removeAll()
         draft = ""
         context = nil
         proposal = nil
@@ -29,6 +32,7 @@ final class ChatSession {
 
     func invalidate() {
         context = nil
+        steps.removeAll()
         if waiting || canApply {
             proposal = nil
             messages.append(Message(kind: .notice, text: "The ledger changed. Please ask again."))
@@ -46,15 +50,22 @@ final class ChatSession {
             // A clear, scope change or edit invalidates even an in-flight reply.
             guard messages.last?.id == prompt.id else { return }
             do {
-                let reply = try await library.ask(question, context: context, using: model)
+                let reply = try await library.ask(question, context: context, using: model) { step in
+                    guard messages.last?.id == prompt.id else { return }
+                    steps.append(step)
+                }
                 guard messages.last?.id == prompt.id else { return }
                 context = reply.context
                 proposal = reply.proposal
-                messages.append(Message(kind: canApply ? .preview : .answer, text: reply.text, lines: reply.lines))
+                messages.append(Message(kind: canApply ? .preview : .answer, text: reply.text,
+                                        lines: reply.lines, steps: steps))
             } catch {
                 guard messages.last?.id == prompt.id else { return }
+                // Never let “move those” target an answer preceding a failed turn.
+                context = nil
                 messages.append(Message(kind: .failure, text: error.localizedDescription))
             }
+            steps.removeAll()
         }
     }
 

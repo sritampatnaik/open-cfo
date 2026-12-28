@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Action {
+    Query,
     Summary,
     Spending,
     Inflow,
@@ -24,6 +25,22 @@ pub(super) enum Action {
     Help,
 }
 
+impl Action {
+    pub fn progress(self) -> &'static str {
+        match self {
+            Self::Search => "Searching statements…",
+            Self::Worth | Self::Holdings => "Checking balances and holdings…",
+            Self::Rule | Self::Categorize => "Preparing a change preview…",
+            Self::Duplicates => "Checking for duplicate charges…",
+            Self::Unusual => "Checking for unusual charges…",
+            Self::Compare => "Comparing spending…",
+            Self::List | Self::Largest => "Finding transactions…",
+            Self::Help => "Finding examples…",
+            _ => "Calculating totals…",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub(super) struct Plan {
@@ -38,6 +55,14 @@ pub(super) struct Plan {
     // Explicit multi-month requests are resolved on device, not by a model.
     #[serde(skip)]
     pub range: Option<super::range::Dates>,
+    #[serde(skip)]
+    pub options: super::query::Options,
+    #[serde(skip)]
+    pub query: Option<super::query::Params>,
+    #[serde(skip)]
+    pub recall: Option<String>,
+    #[serde(skip)]
+    pub narrow: bool,
 }
 
 impl Plan {
@@ -97,7 +122,7 @@ pub(super) fn fallback(question: &str) -> Option<Plan> {
         .then_some(plan)
 }
 
-fn category(text: &str) -> Option<Category> {
+pub(super) fn category(text: &str) -> Option<Category> {
     Category::ALL
         .into_iter()
         .find(|c| c.to_string().eq_ignore_ascii_case(text))

@@ -7,8 +7,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod agent;
+mod dates;
 mod insights;
+mod memory;
 mod planner;
+mod query;
 mod range;
 mod revision;
 mod search;
@@ -68,12 +71,14 @@ enum Flow {
     Inflows,
 }
 
-/// Conversation state is just the last local query, not a transcript.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+/// A reusable local query, never a transcript or model-provided SQL.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 struct Filter {
     month: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     range: Option<range::Dates>,
+    #[serde(default, skip_serializing_if = "query::Options::is_empty")]
+    options: query::Options,
     currency: String,
     merchant: String,
     category: Option<Category>,
@@ -93,12 +98,19 @@ impl Filter {
     }
 
     fn matches_subject(&self, row: &Entry) -> bool {
+        self.matches_merchant(row) && self.matches_flow(row)
+    }
+
+    fn matches_merchant(&self, row: &Entry) -> bool {
+        self.merchant.is_empty()
+            || row
+                .detail
+                .to_lowercase()
+                .contains(&self.merchant.to_lowercase())
+    }
+
+    fn matches_flow(&self, row: &Entry) -> bool {
         self.category.is_none_or(|c| row.category == c)
-            && (self.merchant.is_empty()
-                || row
-                    .detail
-                    .to_lowercase()
-                    .contains(&self.merchant.to_lowercase()))
             && match self.flow {
                 Flow::All => true,
                 Flow::Expenses => row.cents < 0 && row.category != Category::Transfer,
@@ -156,6 +168,24 @@ fn money(cents: impl Into<i128>) -> String {
 
 impl Store {
     pub fn chat(&self, request: Request) -> Result<Reply> {
+        self.chat_with_progress(request, |_| {})
+    }
+
+    fn today(&self) -> Result<NaiveDate> {
+        let date: String = self
+            .0
+            .query_row("SELECT date('now','localtime')", [], |row| row.get(0))?;
+        date.parse()
+            .map_err(|_| Error::Invalid("Check your device date."))
+    }
+
+    /// Only fixed, local labels reach the UI. Never relay model reasoning or
+    /// financial details through the progress channel.
+    pub fn chat_with_progress(
+        &self,
+        request: Request,
+        mut progress: impl FnMut(&'static str),
+    ) -> Result<Reply> {
         let question = request.question.trim();
         if question.is_empty()
             || question.chars().count() > 1000
@@ -166,21 +196,29 @@ impl Store {
             ));
         }
         let provider = self.chat_route(&request)?;
-        // Resolve explicit ranges before model dispatch. A yearly question
-        // must not be truncated to a month or split across tool-call limits.
-        if let Some(plan) = range::plan(question, || {
-            let date: String = self
-                .0
-                .query_row("SELECT date('now','localtime')", [], |row| row.get(0))?;
-            date.parse()
-                .map_err(|_| Error::Invalid("Check your device date."))
-        })? {
-            return Ok(self.answer(&request, plan)?.reply);
-        }
-        if request.provider == "local" {
-            return Ok(self.answer(&request, planner::builtin(question))?.reply);
-        }
-        agent::run(self, &request, provider)
+        progress("Reading your question…");
+        // Resolve explicit dates and contextual refinements on this device.
+        // The provider never needs to see prior questions or filters.
+        let plan = query::plan(&request, || self.today())?
+            .or_else(|| (request.provider == "local").then(|| planner::builtin(question)));
+        let mut reply = if let Some(plan) = plan.as_ref().filter(|p| p.action == Action::Query) {
+            agent::run(self, &request, provider, Some(plan), &mut progress)?
+        } else if let Some(plan) = plan {
+            progress(if plan.options.baseline.is_some() {
+                "Comparing periods…"
+            } else if plan.options.group == Some(query::Group::Transactions) {
+                "Finding transactions…"
+            } else if plan.options.group.is_some() || plan.range.is_some() {
+                "Calculating totals…"
+            } else {
+                plan.action.progress()
+            });
+            self.answer(&request, plan)?.reply
+        } else {
+            agent::run(self, &request, provider, None, &mut progress)?
+        };
+        memory::remember(&request, &mut reply)?;
+        Ok(reply)
     }
 
     fn chat_route(&self, request: &Request) -> Result<crate::ai::Provider> {
@@ -197,10 +235,15 @@ impl Store {
     }
 
     fn answer(&self, request: &Request, mut plan: Plan) -> Result<Finding> {
+        if let Some(params) = plan.query.take() {
+            plan = params.resolve(request, self.today()?)?;
+        }
         if plan.action == Action::Help {
             return Ok(Reply {
                 text: "I can analyze saved finances, search statements or preview a category change. Try:".into(),
-                lines: vec!["Check for duplicate charges".into(), "Search statements for annual fee".into(),
+                lines: vec!["Spending by category this year".into(),
+                    "Compare spending in January 2026 vs December 2025".into(),
+                    "Search statements for ride sharing".into(),
                     "Categorize GRAB as Travel".into(), "Always categorize GRAB as Transport".into()],
                 ..Reply::default()
             }.into());
@@ -224,10 +267,7 @@ impl Store {
             ..Filter::default()
         };
         if plan.followup {
-            let context = request.context.as_ref().ok_or(Error::Invalid(
-                "Specify the merchant or category. There is no single previous result to use.",
-            ))?;
-            let last: Filter = serde_json::from_str(context)?;
+            let last = memory::recall(request, plan.recall.as_deref())?;
             if last.currency != request.currency {
                 return Ok(Reply::say(
                     "The currency changed. Ask again with a merchant or category.",
@@ -235,11 +275,13 @@ impl Store {
                 .into());
             }
             filter = last;
-            if request.question.to_lowercase().contains("this month") {
+            if plan.options.baseline.is_none()
+                && request.question.to_lowercase().contains("this month")
+            {
                 filter.range = None;
                 filter.month.clone_from(&request.month);
             }
-            if !plan.merchant.is_empty() || plan.category.is_some() {
+            if !plan.narrow && (!plan.merchant.is_empty() || plan.category.is_some()) {
                 filter.category = None;
                 filter.merchant.clear();
             }
@@ -250,7 +292,9 @@ impl Store {
         if plan.category.is_some() {
             filter.category = plan.category;
         }
-        if plan.range.is_some() || !matches!(plan.period.as_str(), "selected" | "") {
+        let new_period = plan.range.is_some() || !matches!(plan.period.as_str(), "" | "selected");
+        filter.options.refine(&plan.options, new_period);
+        if new_period {
             filter.range = plan.range.take();
         }
         filter.month = match plan.period.as_str() {
@@ -260,7 +304,7 @@ impl Store {
             period => period.into(),
         };
         month_bounds(&filter.month)?;
-        if filter.range.is_some()
+        if (filter.range.is_some() || !filter.options.is_empty())
             && (!plan.supports_range() || filter.category == Some(Category::Transfer))
         {
             return Ok(Reply::say("Choose one month for this task. Date ranges are for spending, income or cash flow.").into());
@@ -276,6 +320,7 @@ impl Store {
             filter.flow = Flow::All;
         }
         filter.flow = match plan.action {
+            Action::Summary => Flow::All,
             Action::Inflow => Flow::Inflows,
             Action::Spending
             | Action::Largest
@@ -284,8 +329,15 @@ impl Store {
             | Action::Unusual => Flow::Expenses,
             _ => filter.flow,
         };
+        if plan.supports_range()
+            && filter.options.group.is_none()
+            && filter.range.is_none()
+            && search::concept(&filter.merchant).is_some()
+        {
+            filter.options.group = Some(query::Group::Transactions);
+        }
         let statements = self.all()?;
-        if filter.range.is_some() {
+        if filter.range.is_some() || !filter.options.is_empty() {
             return range::answer(&statements, &filter).map(Into::into);
         }
         let mut summary = MonthSummary::new(&statements, &filter.month, &filter.currency);

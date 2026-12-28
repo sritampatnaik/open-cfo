@@ -40,7 +40,11 @@ const TOOLS: &[(Action, &str)] = &[
     ),
     (
         Action::Search,
-        "Find relevant passages in bank statement PDFs and ledger by keyword. Not for totals.",
+        "Find relevant passages in statement PDFs and ledger by phrase or finance concept. Not for totals.",
+    ),
+    (
+        Action::Query,
+        "Flexible totals. Use for custom dates, grouping, bank or amount filters and comparisons. Copy periods and filter phrases literally from this question. Leave unspecified strings empty. Use followup to refine the prior local result without guessing its details.",
     ),
     (Action::Worth, "Current net worth and balances."),
     (
@@ -61,7 +65,19 @@ const TOOLS: &[(Action, &str)] = &[
 fn parameters(action: Action) -> Value {
     use Action::*;
     let mut properties = json!({});
-    if !matches!(action, Worth | Holdings | Help) {
+    if action == Query {
+        properties = json!({
+            "metric":{"type":"string","enum":["spending","income","cashflow","previous"]},
+            "period":{"type":"string","description":"Literal date phrase such as January 2026, last year, Q1 2026, or 2026-01-05 to 2026-02-01."},
+            "compare_to":{"type":"string","description":"Second literal date phrase or empty."},
+            "group_by":{"type":"string","enum":["","month","category","bank","merchant","transactions"]},
+            "bank":{"type":"string","description":"Bank name from question."},
+            "amount":{"type":"string","description":"Literal threshold starting with over, under, at least or at most. Include the original number and currency."},
+            "merchant":{"type":"string","description":"Description or concept from question."},
+            "category":{"type":["string","null"],"enum":Category::ALL.into_iter().map(Some).chain([None]).collect::<Vec<_>>()},
+            "followup":{"type":"boolean"}
+        });
+    } else if !matches!(action, Worth | Holdings | Help) {
         if action != Rule {
             properties["period"] =
                 json!({"type":"string","description":"selected, previous, MM or YYYY-MM"});
@@ -82,10 +98,10 @@ fn parameters(action: Action) -> Value {
         "required":properties.as_object().unwrap().keys().collect::<Vec<_>>(),"properties":properties})
 }
 
-fn tools(provider: Provider, first: bool) -> Vec<Value> {
+fn tools(provider: Provider, first: bool, query_only: bool) -> Vec<Value> {
     let mut tools = Vec::new();
     for &(action, description) in TOOLS {
-        if !first && standalone_only(action) {
+        if (!first && standalone_only(action)) || (query_only && action != Action::Query) {
             continue;
         }
         let mut parameters = parameters(action);
@@ -127,7 +143,14 @@ fn call(function: &Value, arguments: Value, id: String, question: &str) -> Resul
     {
         return Err(INVALID);
     }
-    let mut plan: Plan = serde_json::from_value(arguments).map_err(|_| INVALID)?;
+    let mut plan: Plan = if action == Action::Query {
+        Plan {
+            query: Some(serde_json::from_value(arguments).map_err(|_| INVALID)?),
+            ..Plan::default()
+        }
+    } else {
+        serde_json::from_value(arguments).map_err(|_| INVALID)?
+    };
     plan.action = action;
     if !plan.valid_for(question) {
         return Err(INVALID);
@@ -230,17 +253,35 @@ fn output(provider: Provider, call: &Call, finding: &Finding) -> Value {
     }
 }
 
-pub(super) fn run(store: &Store, request: &Request, provider: Provider) -> Result<Reply> {
+pub(super) fn run(
+    store: &Store,
+    request: &Request,
+    provider: Provider,
+    scope: Option<&Plan>,
+    progress: &mut dyn FnMut(&'static str),
+) -> Result<Reply> {
     ai::chat_session(provider, &request.question, |send| {
-        execute(store, request, provider, send)
+        execute_with_progress(store, request, provider, scope, send, progress)
     })
 }
 
+#[cfg(test)]
 pub(super) fn execute(
     store: &Store,
     request: &Request,
     provider: Provider,
+    send: impl FnMut(Value) -> Result<Value>,
+) -> Result<Reply> {
+    execute_with_progress(store, request, provider, None, send, &mut |_| {})
+}
+
+pub(super) fn execute_with_progress(
+    store: &Store,
+    request: &Request,
+    provider: Provider,
+    scope: Option<&Plan>,
     mut send: impl FnMut(Value) -> Result<Value>,
+    progress: &mut dyn FnMut(&'static str),
 ) -> Result<Reply> {
     let feedback = provider == Provider::Ollama || request.share_summaries;
     let mut input = Vec::new();
@@ -253,7 +294,7 @@ pub(super) fn execute(
     let mut analysis = None;
     'rounds: for round in 0..MAX_ROUNDS {
         let first = round == 0;
-        let functions = tools(provider, first);
+        let functions = tools(provider, first, scope.is_some());
         let body = match provider {
             Provider::OpenAI => json!({
                 "model":request.model,"store":false,"input":input,"instructions":INSTRUCTIONS,
@@ -270,9 +311,15 @@ pub(super) fn execute(
         if store.chat_route(request)? != provider || request.provider == "local" {
             return Err(INVALID);
         }
+        progress(match (provider, first) {
+            (Provider::OpenAI, true) => "Asking OpenAI to choose tools…",
+            (Provider::Ollama, true) => "Asking local Ollama to choose tools…",
+            _ => "Reviewing tool results…",
+        });
         let response = match send(body) {
             Ok(response) => response,
             Err(_) if !first => break, // Keep completed local results.
+            Err(error) if scope.is_some() => return Err(error),
             Err(error) => {
                 // Only retry a recognized read against the local ledger. Never
                 // infer a write from a failure or reinterpret untrusted output.
@@ -282,6 +329,7 @@ pub(super) fn execute(
                 if store.chat_route(request)? != provider {
                     return Err(error);
                 }
+                progress("Calculating a local fallback…");
                 let mut reply = store.answer(request, plan)?.reply;
                 reply.text = format!("{error}\nBuilt-in result:\n{}", reply.text);
                 return Ok(reply);
@@ -312,15 +360,26 @@ pub(super) fn execute(
         for call in turn.calls {
             // No edit tools after reading untrusted descriptions or PDF text.
             if standalone_only(call.plan.action) {
-                if !standalone {
+                if !standalone || scope.is_some() {
                     return Err(INVALID);
                 }
+                progress(call.plan.action.progress());
                 return Ok(store.answer(request, call.plan)?.reply);
             }
             if seen.contains(&call.plan) {
                 break 'rounds;
             }
-            let finding = store.answer(request, call.plan.clone())?;
+            progress(call.plan.action.progress());
+            let mut plan = call.plan.clone();
+            if let Some(scope) = scope {
+                let params = plan.query.take().ok_or(INVALID)?;
+                plan = params.resolve(request, store.today()?)?;
+                if scope.range.is_some() {
+                    plan.range.clone_from(&scope.range);
+                }
+                plan.options.refine(&scope.options, false);
+            }
+            let finding = store.answer(request, plan)?;
             shareable |= !finding.aggregate.is_null();
             if feedback {
                 input.push(output(provider, &call, &finding));

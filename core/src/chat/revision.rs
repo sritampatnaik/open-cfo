@@ -69,7 +69,7 @@ struct Changes {
 }
 
 fn changes(store: &Store, filter: &Filter, target: Category) -> Result<Changes> {
-    if filter.range.is_some() {
+    if filter.range.is_some() || !filter.options.is_empty() {
         return Err(Error::Invalid("Choose one month for a category change."));
     }
     if filter.merchant.is_empty() && filter.category.is_none() {

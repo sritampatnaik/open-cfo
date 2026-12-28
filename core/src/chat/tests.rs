@@ -144,7 +144,7 @@ fn yearly_grab_spending_uses_all_saved_accounts_and_posting_dates_in_one_currenc
         "This year, how much did I spend on grab?",
         "How much did I spend on Grab in 2026?",
     ] {
-        let plan = range::plan(question, today).unwrap().unwrap();
+        let plan = query::plan(&ask(question), today).unwrap().unwrap();
         assert_eq!(plan.merchant.to_lowercase(), "grab");
         let request = Request {
             month: "2025-12".into(),
@@ -167,7 +167,7 @@ fn yearly_grab_spending_uses_all_saved_accounts_and_posting_dates_in_one_currenc
             context: result.context,
             ..ask("What about last year?")
         };
-        let plan = range::plan(&follow.question, today).unwrap().unwrap();
+        let plan = query::plan(&follow, today).unwrap().unwrap();
         let previous = db.answer(&follow, plan).unwrap().reply;
         assert!(previous.text.contains("2025-01-01 – 2025-12-31"));
         assert_eq!(previous.lines, ["Dec 2025   30.40"]);
@@ -214,11 +214,11 @@ fn rolling_days_are_inclusive_and_missing_or_ambiguous_periods_are_explicit() {
     let db = ledger();
     let today = || Ok(NaiveDate::from_ymd_opt(2026, 3, 31).unwrap());
     let request = ask("How much did I spend on Grab over the last 90 days?");
-    let plan = range::plan(&request.question, today).unwrap().unwrap();
+    let plan = query::plan(&request, today).unwrap().unwrap();
     let reply = db.answer(&request, plan).unwrap().reply;
     assert!(reply.text.contains("2026-01-01 – 2026-03-31"));
     assert_eq!(reply.lines, ["Jan 2026   15.30"]);
-    let leap = range::plan("Spending over the past 2 days", || {
+    let leap = query::plan(&ask("Spending over the past 2 days"), || {
         Ok(NaiveDate::from_ymd_opt(2024, 3, 1).unwrap())
     })
     .unwrap()
@@ -241,15 +241,28 @@ fn rolling_days_are_inclusive_and_missing_or_ambiguous_periods_are_explicit() {
         db.chat(ask("How much did I spend on Grab and Uber last year?"))
             .is_err()
     );
+    let grab = ask("Grab spending this year");
+    let plan = query::plan(&grab, today).unwrap().unwrap();
+    assert_eq!(
+        db.answer(&grab, plan).unwrap().reply.lines,
+        ["Jan 2026   15.30"]
+    );
     for question in [
-        "Grab spending this year",
-        "How much did I spend excluding Grab this year?",
+        "Grab spending",
+        "Show me my Grab spending in January 2026",
+        "Grab spending by bank",
     ] {
+        let answer = db.chat(ask(question)).unwrap();
         assert!(
-            db.chat(ask(question)).is_err(),
-            "Don't return all spending for {question}"
+            answer.text.contains("Spent 15.30"),
+            "{question}: {}",
+            answer.text
         );
     }
+    assert!(
+        db.chat(ask("How much did I spend excluding Grab this year?"))
+            .is_err()
+    );
     let total = db.chat(ask("How much did I spend in 2025?")).unwrap();
     assert!(total.text.contains("Spent 30.40"));
     let summary = db.chat(ask("Show my cash flow in 2025")).unwrap();
@@ -282,6 +295,369 @@ fn model_transport_failure_can_fall_back_to_read_only_totals_but_not_changes() {
         let complex = configured(&db, "How much did I spend excluding Grab?", provider, false);
         assert!(agent::execute(&db, &complex, provider, fail).is_err());
     }
+}
+
+#[test]
+fn flexible_queries_support_custom_periods_groups_amounts_and_coverage() {
+    let db = ledger();
+    for question in [
+        "Spending from 2025-12-31 to 2026-01-01 by bank",
+        "Spending between 31 Dec 2025 and 1 Jan 2026 by bank",
+        "Spending by bank from December 31, 2025 through January 1, 2026",
+    ] {
+        let reply = db.chat(ask(question)).unwrap();
+        assert!(
+            reply.text.contains("Spent 45.70"),
+            "{question}: {}",
+            reply.text
+        );
+        assert_eq!(reply.lines, ["DBS   40.50", "UOB   5.20"]);
+    }
+    let grouped = db
+        .chat(ask("Spending by category in January 2026 over $5.20"))
+        .unwrap();
+    assert!(grouped.text.contains("Spent 22.60"));
+    assert_eq!(grouped.lines, ["Dining   12.50", "Transport   10.10"]);
+    let bank = db
+        .chat(ask("Spending on Grab from DBS by merchant in Q1 2026"))
+        .unwrap();
+    assert_eq!(bank.lines, ["GRAB RIDE   10.10"]);
+    let threshold = db.chat(ask("Income at least SGD 5,000 by bank")).unwrap();
+    assert_eq!(threshold.lines, ["DBS   5,000.00"]);
+    let compared = db
+        .chat(ask(
+            "Compare spending on Grab in January 2026 vs December 2025",
+        ))
+        .unwrap();
+    assert!(
+        compared.text.contains("15.30")
+            && compared.text.contains("30.40")
+            && compared.text.contains("15.10 less"),
+        "{}",
+        compared.text
+    );
+    let missing = db
+        .chat(ask("Compare spending January 2026 vs November 2025"))
+        .unwrap();
+    assert!(missing.text.contains("can't compare") && !missing.text.contains("more"));
+    for input in [
+        "Spending from 2026-02-29 to 2026-03-04",
+        "Spending from 2026-01-01 to 2025-01-01",
+        "Spending over USD 100 by bank",
+        "Spending over 10.123 by category",
+        "Spending by bank by month",
+    ] {
+        assert!(db.chat(ask(input)).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn multi_turn_filters_survive_detours_but_never_silently_target_edits() {
+    let db = ledger();
+    let mut context = None;
+    let mut follow = |q: &str| {
+        let answer = db
+            .chat(Request {
+                context: context.clone(),
+                ..ask(q)
+            })
+            .unwrap();
+        context = answer.context.clone();
+        answer
+    };
+    follow("Spending on Grab from 2025-12-31 to 2026-01-02");
+    let grouped = follow("Break it down by category");
+    assert_eq!(grouped.lines, ["Transport   40.50", "Dining   5.20"]);
+    let filtered = follow("Only dining");
+    assert_eq!(filtered.lines, ["Dining   5.20"]);
+    assert!(follow("Show those transactions").lines[0].contains("grabFOOD"));
+    follow("How much did I spend at Cafe?");
+    let other = follow("What's my net worth?");
+    assert!(
+        db.chat(Request {
+            context: other.context,
+            ..ask("Move those to Travel")
+        })
+        .is_err()
+    );
+    let restored = follow("Go back to Grab");
+    assert!(restored.text.contains("Spent 5.20"));
+    assert!(!restored.context.as_ref().unwrap().contains("grabFOOD"));
+    let blocked = follow("Move those to Travel");
+    assert!(blocked.proposal.is_none());
+    assert!(
+        db.chat(Request {
+            context: restored.context,
+            month: "2025-12".into(),
+            ..ask("Back to Grab")
+        })
+        .is_err()
+    );
+    assert!(db.chat(ask("Go back")).is_err());
+}
+
+#[test]
+fn conversational_refinements_combine_bank_amount_and_detail_views() {
+    let db = ledger();
+    let mut context = None;
+    let mut ask_next = |question: &str| {
+        let reply = db
+            .chat(Request {
+                context: context.take(),
+                ..ask(question)
+            })
+            .unwrap();
+        context = reply.context.clone();
+        reply
+    };
+    ask_next("How much did I spend on Grab in Q1 2026?");
+    let summary = ask_next("Can you break that down by category?");
+    assert_eq!(summary.lines, ["Transport   10.10", "Dining   5.20"]);
+    assert_eq!(ask_next("What about DBS?").lines, ["Transport   10.10"]);
+    assert!(ask_next("Show me those transactions").lines[0].contains("GRAB ride"));
+    assert!(
+        ask_next("Only transactions over $10")
+            .text
+            .contains("Spent 10.10")
+    );
+    assert!(
+        ask_next("Only transactions over $11")
+            .text
+            .contains("No matching transactions")
+    );
+}
+
+#[test]
+fn local_queries_emit_real_steps_and_do_not_require_a_model() {
+    let db = ledger();
+    for provider in [ai::Provider::OpenAI, ai::Provider::Ollama] {
+        let request = configured(
+            &db,
+            "Spending on Grab in Q1 2026 by category",
+            provider,
+            true,
+        );
+        let mut steps = Vec::new();
+        let reply = db.chat_with_progress(request, |s| steps.push(s)).unwrap();
+        assert_eq!(steps, ["Reading your question…", "Calculating totals…"]);
+        assert!(reply.text.contains("15.30"));
+        let follow = Request {
+            context: reply.context,
+            ..configured(&db, "Only DBS", provider, true)
+        };
+        let filtered = db.chat(follow).unwrap();
+        assert_eq!(filtered.lines, ["Transport   10.10"]);
+    }
+}
+
+#[test]
+fn query_tool_validates_literal_filters_and_keeps_group_names_private() {
+    let db = ledger();
+    let question = "Break down Grab charges from DBS by merchant over $10 in January 2026";
+    let args = json!({"metric":"spending","bank":"DBS","period":"January 2026","merchant":"Grab","amount":"over $10","group_by":"merchant"});
+    let request = configured(&db, question, ai::Provider::OpenAI, true);
+    let mut steps = Vec::new();
+    let mut calls = 0;
+    let reply = agent::execute_with_progress(
+        &db,
+        &request,
+        ai::Provider::OpenAI,
+        None,
+        |body| {
+            calls += 1;
+            assert!(!body.to_string().contains("GRAB RIDE"));
+            assert!(
+                body["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|tool| tool["name"] == "query")
+            );
+            Ok(response(vec![function("query", args.clone())]))
+        },
+        &mut |s| steps.push(s),
+    )
+    .unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(reply.lines, ["GRAB RIDE   10.10"]);
+    assert_eq!(
+        steps,
+        ["Asking OpenAI to choose tools…", "Calculating totals…"]
+    );
+    for (key, value) in [
+        ("period", "December 2025"),
+        ("amount", "under $10"),
+        ("bank", "UOB"),
+        ("merchant", "Cafe"),
+        ("metric", "update"),
+        ("group_by", "sql"),
+    ] {
+        let mut bad = args.clone();
+        bad[key] = json!(value);
+        assert!(
+            agent::execute(&db, &request, ai::Provider::OpenAI, |_| Ok(response(vec![
+                function("query", bad.clone())
+            ])))
+            .is_err()
+        );
+    }
+    let local = configured(&db, question, ai::Provider::Ollama, false);
+    let mut turns = 0;
+    let reply = agent::execute(&db, &local, ai::Provider::Ollama, |body| {
+        turns += 1;
+        if turns == 1 {
+            return Ok(ollama("query", args.clone()));
+        }
+        assert!(
+            body["messages"][3]["content"]
+                .as_str()
+                .unwrap()
+                .contains("GRAB RIDE")
+        );
+        Ok(json!({"done":true,"message":{"role":"assistant","content":"One matching charge."}}))
+    })
+    .unwrap();
+    assert!(reply.text.contains("One matching charge"));
+}
+
+#[test]
+fn unfamiliar_wording_cannot_drop_locally_resolved_constraints() {
+    let db = ledger();
+    let request = configured(
+        &db,
+        "Can you total my Grab rides from DBS by bank in December 2025?",
+        ai::Provider::OpenAI,
+        false,
+    );
+    let scope = query::plan(&request, || db.today()).unwrap().unwrap();
+    assert_eq!(scope.action, Action::Query);
+    let run = |output: Value| {
+        agent::execute_with_progress(
+            &db,
+            &request,
+            ai::Provider::OpenAI,
+            Some(&scope),
+            |body| {
+                assert_eq!(body["tools"].as_array().unwrap().len(), 1);
+                assert_eq!(body["tools"][0]["name"], "query");
+                Ok(response(vec![output.clone()]))
+            },
+            &mut |_| {},
+        )
+    };
+    let reply = run(function(
+        "query",
+        json!({"metric":"spending","merchant":"Grab"}),
+    ))
+    .unwrap();
+    assert_eq!(reply.lines, ["DBS   30.40"]);
+    assert!(run(function("spending", json!({}))).is_err());
+    assert!(run(function("help", json!({}))).is_err());
+}
+
+#[test]
+fn semantic_totals_are_distinct_from_literal_merchant_and_edit_matching() {
+    let db = ledger();
+    insert(
+        &db,
+        "Other bank",
+        "SGD",
+        vec![
+            row("2026-01-05", "Gojek", -950),
+            row("2026-01-06", "GrabFood", -2000),
+        ],
+    );
+    let related = db
+        .chat(ask("Spending on ride sharing by merchant in January 2026"))
+        .unwrap();
+    assert_eq!(related.lines, ["GRAB RIDE   10.10", "GOJEK   9.50"]);
+    assert!(related.text.contains("Spent 19.60"));
+    let preview = db
+        .chat(Request {
+            context: related.context,
+            ..ask("Move those to Travel")
+        })
+        .unwrap();
+    assert!(preview.proposal.is_none());
+    let literal = db.chat(ask("Spending on Grab by bank")).unwrap();
+    assert!(literal.text.contains("Spent 35.30"));
+    let literal_edit = db.chat(ask("Categorize ride sharing as Travel")).unwrap();
+    assert!(literal_edit.proposal.is_none());
+}
+
+#[test]
+fn comparisons_keep_the_original_scope_and_new_queries_replace_it() {
+    let db = ledger();
+    let first = db
+        .chat(ask("Grab spending by bank in December 2025"))
+        .unwrap();
+    let compared = db
+        .chat(Request {
+            context: first.context,
+            ..ask("Compare that with this month")
+        })
+        .unwrap();
+    assert!(compared.text.contains("15.10 more"), "{}", compared.text);
+    assert!(compared.lines.contains(&"UOB   5.20".into()));
+    let reset = db
+        .chat(Request {
+            context: compared.context,
+            ..ask("What were my top categories in January 2026?")
+        })
+        .unwrap();
+    assert_eq!(reset.lines, ["Dining   17.70", "Transport   10.10"]);
+    let income = db
+        .chat(Request {
+            context: reset.context,
+            ..ask("What about income?")
+        })
+        .unwrap();
+    assert!(income.text.contains("Received 5,002.00"));
+}
+
+#[test]
+fn transaction_detail_cap_does_not_limit_totals_or_memory_retention() {
+    let db = ledger();
+    insert(
+        &db,
+        "Test",
+        "SGD",
+        (0..30)
+            .map(|i| row("2026-01-01", &format!("Booking {i}"), -109))
+            .collect(),
+    );
+    let result = db
+        .chat(ask("Show transactions for Booking in Q1 2026"))
+        .unwrap();
+    assert_eq!(result.lines.len(), 25);
+    assert!(result.text.contains("32.70") && result.lines[24].contains("24 of 30"));
+    let mut context = result.context;
+    for i in 0..9 {
+        context = db
+            .chat(Request {
+                context,
+                ..ask(&format!("Spending on Booking {i} by bank"))
+            })
+            .unwrap()
+            .context;
+    }
+    assert!(
+        db.chat(Request {
+            context: context.clone(),
+            ..ask("Go back to Booking 0")
+        })
+        .is_err()
+    );
+    // Substring matching includes Booking 1 and Booking 10 through Booking 19.
+    assert!(
+        db.chat(Request {
+            context,
+            ..ask("Go back to Booking 1")
+        })
+        .unwrap()
+        .text
+        .contains("Spent 11.99")
+    );
 }
 
 #[test]

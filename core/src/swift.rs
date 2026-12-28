@@ -5,7 +5,7 @@ use crate::{
     reports,
 };
 use serde::{Deserialize, Serialize};
-use std::{panic::AssertUnwindSafe, ptr};
+use std::{ffi::c_void, panic::AssertUnwindSafe, ptr};
 
 #[derive(Deserialize)]
 #[serde(tag = "op", content = "data", rename_all = "camelCase")]
@@ -231,6 +231,27 @@ pub unsafe extern "C" fn cfo_call(
         handle(unsafe { store.as_ref() }, request, unsafe {
             borrowed(pdf, pdf_len)
         })
+    })
+}
+
+/// # Safety
+/// Borrow a live store exclusively and a readable chat request for this call.
+/// `progress` must accept `context` until this function returns, must not
+/// reenter the store, and may only borrow the UTF-8 bytes during the callback.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cfo_chat(
+    store: *const Store,
+    request: *const u8,
+    len: usize,
+    progress: unsafe extern "C" fn(*const c_void, *const u8, usize),
+    context: *const c_void,
+) -> Reply {
+    reply(|| {
+        let store = unsafe { &*store };
+        let request = serde_json::from_slice(unsafe { borrowed(request, len) })?;
+        json(store.chat_with_progress(request, |step| unsafe {
+            progress(context, step.as_ptr(), step.len())
+        })?)
     })
 }
 

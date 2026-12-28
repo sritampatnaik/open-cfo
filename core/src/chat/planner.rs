@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Action {
+    Query,
     Summary,
     Spending,
     Inflow,
@@ -24,6 +25,22 @@ pub(super) enum Action {
     Help,
 }
 
+impl Action {
+    pub fn progress(self) -> &'static str {
+        match self {
+            Self::Search => "Searching statements…",
+            Self::Worth | Self::Holdings => "Checking balances and holdings…",
+            Self::Rule | Self::Categorize => "Preparing a change preview…",
+            Self::Duplicates => "Checking for duplicate charges…",
+            Self::Unusual => "Checking for unusual charges…",
+            Self::Compare => "Comparing spending…",
+            Self::List | Self::Largest => "Finding transactions…",
+            Self::Help => "Finding examples…",
+            _ => "Calculating totals…",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub(super) struct Plan {
@@ -38,6 +55,14 @@ pub(super) struct Plan {
     // Explicit multi-month requests are resolved on device, not by a model.
     #[serde(skip)]
     pub range: Option<super::range::Dates>,
+    #[serde(skip)]
+    pub options: super::query::Options,
+    #[serde(skip)]
+    pub query: Option<super::query::Params>,
+    #[serde(skip)]
+    pub recall: Option<String>,
+    #[serde(skip)]
+    pub narrow: bool,
 }
 
 impl Plan {
@@ -70,6 +95,11 @@ pub(super) static PERIOD: LazyLock<Regex> = LazyLock::new(|| {
 static DESCRIPTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)\b(?:at|on|for|from|containing|matching|to)\s+(.+)$"#).unwrap()
 });
+// Share the leading-subject form (“Grab spending”) across monthly queries
+// and longer reports. Never silently substitute unfiltered spending.
+static LEADING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(?:(?:show me|show|break down|what was|what is) )?(?:my )?(?:total )?([\p{L}\p{N}.'’-]+(?: [\p{L}\p{N}.'’-]+){0,2}) (?:spending|expenses|charges|purchases)$").unwrap()
+});
 
 /// A keyword like "spending" alone doesn't establish that the question
 /// asks for an unfiltered total (e.g. "Grab spending", "excluding Grab").
@@ -97,7 +127,7 @@ pub(super) fn fallback(question: &str) -> Option<Plan> {
         .then_some(plan)
 }
 
-fn category(text: &str) -> Option<Category> {
+pub(super) fn category(text: &str) -> Option<Category> {
     Category::ALL
         .into_iter()
         .find(|c| c.to_string().eq_ignore_ascii_case(text))
@@ -294,7 +324,18 @@ pub(super) fn builtin(question: &str) -> Plan {
     } else {
         Help
     };
-    if let Some(c) = DESCRIPTION.captures(query) {
+    if matches!(plan.action, Spending | List | Help)
+        && !plan.followup
+        && !SIMPLE_TOTAL.is_match(query)
+        && let Some(c) = LEADING.captures(query)
+        && !matches!(c[1].to_lowercase().as_str(), "all" | "my" | "total")
+    {
+        plan.action = Spending;
+        plan.category = category(&c[1]);
+        if plan.category.is_none() {
+            plan.merchant = c[1].into();
+        }
+    } else if let Some(c) = DESCRIPTION.captures(query) {
         let filter = subject(&c[1]);
         if matches!(plan.action, Duplicates | Unusual)
             && ["duplicate", "double charge", "unusual", "outlier"]

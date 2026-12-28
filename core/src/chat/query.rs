@@ -196,50 +196,15 @@ static TOP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:(?:what (?:were|are)|show(?: me)?) )?(?:my )?(?:top|biggest) (merchants|categories|banks)\b").unwrap()
 });
 static BANK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\b(?:bank[: ]+"([^"]+)"|(?:bank[: ]+|(?:using|with|from|on|at|via|only) (?:my )?)(dbs|ocbc|uob|posb|hsbc|citibank|citi|standard chartered|maybank|revolut|wise|trust bank)\b)"#).unwrap()
+    Regex::new(r#"\b(?:bank[: ]+"([^"]+)"|(?:bank[: ]+|(?:using|with|from|on|at|via|only|just|what about|how about) (?:my )?)(dbs|ocbc|uob|posb|hsbc|citibank|citi|standard chartered|maybank|revolut|wise|trust bank)\b)"#).unwrap()
+});
+static FOLLOWUP_LIST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:(?:show(?: me)?|list) (?:those|these|them)|(?:show(?: me)?|list) the transactions|which transactions)\b").unwrap()
 });
 
-// Also accept a leading merchant (“Grab spending”), but never drop a
-// qualifier and substitute an unfiltered total.
-static LEADING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:(?:show me|show|break down|what was|what is) )?(?:my )?(?:total )?([\p{L}\p{N}.'’-]+(?: [\p{L}\p{N}.'’-]+){0,2}) (?:spending|expenses|charges|purchases)$").unwrap()
-});
-
-fn subject_plan(subject: &str) -> Plan {
-    if !planner::SIMPLE_TOTAL.is_match(subject)
-        && let Some(captures) = LEADING.captures(subject)
-    {
-        let name = &captures[1];
-        let category = planner::category(name);
-        return Plan {
-            action: Action::Spending,
-            category,
-            merchant: if category.is_some() {
-                String::new()
-            } else {
-                name.into()
-            },
-            ..Plan::default()
-        };
-    }
-    planner::builtin(subject)
-}
-
-pub(super) fn plan(
-    request: &Request,
-    today: impl FnOnce() -> Result<NaiveDate>,
-) -> Result<Option<Plan>> {
-    let question = request
-        .question
-        .trim()
-        .trim_end_matches(['?', '.', '!'])
-        .to_lowercase();
-    if question.starts_with("search statements for ") {
-        return Ok(None);
-    }
-    let mut text = question.clone();
+fn take_options(text: &mut String) -> Result<Options> {
     let mut options = Options::default();
-    if let Some(caps) = TOP.captures(&text) {
+    if let Some(caps) = TOP.captures(text) {
         options.group = Some(match &caps[1] {
             "merchants" => Group::Merchant,
             "banks" => Group::Bank,
@@ -247,15 +212,15 @@ pub(super) fn plan(
         });
         text.replace_range(caps.get(0).unwrap().range(), "spending");
     }
-    if let Some(caps) = GROUP.captures(&text) {
-        if options.group.is_some() || GROUP.find_iter(&text).count() > 1 {
+    if let Some(caps) = GROUP.captures(text) {
+        if options.group.is_some() || GROUP.find_iter(text).count() > 1 {
             return Err(INVALID);
         }
         options.group = grouping(&caps[1])?;
         text.replace_range(caps.get(0).unwrap().range(), " ");
     }
-    if let Some(caps) = BANK.captures(&text) {
-        if BANK.find_iter(&text).count() > 1 {
+    if let Some(caps) = BANK.captures(text) {
+        if BANK.find_iter(text).count() > 1 {
             return Err(INVALID);
         }
         options.bank = caps
@@ -266,7 +231,29 @@ pub(super) fn plan(
             .to_owned();
         text.replace_range(caps.get(0).unwrap().range(), " ");
     }
+    Ok(options)
+}
+
+pub(super) fn plan(
+    request: &Request,
+    today: impl FnOnce() -> Result<NaiveDate>,
+) -> Result<Option<Plan>> {
+    let input = request
+        .question
+        .trim()
+        .trim_end_matches(['?', '.', '!'])
+        .to_lowercase();
+    let question = input
+        .trim_start_matches("please ")
+        .trim_start_matches("can you ")
+        .trim_start_matches("could you ");
+    if question.starts_with("search statements for ") {
+        return Ok(None);
+    }
+    let mut text = question.to_owned();
+    let mut options = take_options(&mut text)?;
     let recall = question.starts_with("back to ") || question.starts_with("go back");
+    let show_details = FOLLOWUP_LIST.is_match(question);
     let refine = recall
         || question.starts_with("only ")
         || question.starts_with("just ")
@@ -274,10 +261,10 @@ pub(super) fn plan(
         || question.starts_with("what about ")
         || question.starts_with("how about ")
         || question.starts_with("break it down")
+        || question.starts_with("break that down")
         || question.starts_with("compare that")
         || question.starts_with("compare it")
-        || question.starts_with("show those")
-        || question.starts_with("show the transactions");
+        || show_details;
     let periods = dates::extract(
         &text,
         &request.month,
@@ -298,10 +285,7 @@ pub(super) fn plan(
     let cleaned = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut subject = cleaned.trim_matches([' ', ',', '?', '.', '!']);
     if options.baseline.is_some() {
-        subject = subject
-            .trim_start_matches("please ")
-            .trim_start_matches("compare")
-            .trim();
+        subject = subject.trim_start_matches("compare").trim();
     }
     if subject
         .split_whitespace()
@@ -333,16 +317,16 @@ pub(super) fn plan(
             .find_map(|prefix| subject.strip_prefix(prefix))
             .unwrap_or("")
             .trim();
-        if subject.contains("transaction") || subject.contains("show those") {
+        if subject.contains("transaction") || show_details {
             options.group = Some(Group::Transactions);
         }
         let followup = request.context.is_some() || (refine && next.is_empty());
-        let (action, next) = match next {
+        let (action, next) = match next.trim_end_matches("transactions").trim() {
             "income" | "inflow" => (Action::Inflow, ""),
             "spending" | "expenses" | "outflow" => (Action::Spending, ""),
             "cash flow" | "cashflow" => (Action::Summary, ""),
-            _ if followup => (Action::List, next),
-            _ => (Action::Spending, next),
+            name if followup => (Action::List, name),
+            name => (Action::Spending, name),
         };
         let category = planner::category(next);
         Plan {
@@ -358,7 +342,7 @@ pub(super) fn plan(
             ..Plan::default()
         }
     } else {
-        let mut parsed = subject_plan(subject);
+        let mut parsed = planner::builtin(subject);
         if subject.starts_with("show transactions") || subject.starts_with("list transactions") {
             options.group = Some(Group::Transactions);
         }
@@ -390,7 +374,7 @@ pub(super) fn plan(
     if refine
         && let Some(dates) = &primary
         && dates == &Dates::month(&dates.start[..7])?
-        && planner::PERIOD.is_match(&question)
+        && planner::PERIOD.is_match(question)
     {
         result.period = dates.start[..7].into();
     } else {

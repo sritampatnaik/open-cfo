@@ -247,6 +247,18 @@ fn rolling_days_are_inclusive_and_missing_or_ambiguous_periods_are_explicit() {
         db.answer(&grab, plan).unwrap().reply.lines,
         ["Jan 2026   15.30"]
     );
+    for question in [
+        "Grab spending",
+        "Show me my Grab spending in January 2026",
+        "Grab spending by bank",
+    ] {
+        let answer = db.chat(ask(question)).unwrap();
+        assert!(
+            answer.text.contains("Spent 15.30"),
+            "{question}: {}",
+            answer.text
+        );
+    }
     assert!(
         db.chat(ask("How much did I spend excluding Grab this year?"))
             .is_err()
@@ -382,6 +394,37 @@ fn multi_turn_filters_survive_detours_but_never_silently_target_edits() {
         .is_err()
     );
     assert!(db.chat(ask("Go back")).is_err());
+}
+
+#[test]
+fn conversational_refinements_combine_bank_amount_and_detail_views() {
+    let db = ledger();
+    let mut context = None;
+    let mut ask_next = |question: &str| {
+        let reply = db
+            .chat(Request {
+                context: context.take(),
+                ..ask(question)
+            })
+            .unwrap();
+        context = reply.context.clone();
+        reply
+    };
+    ask_next("How much did I spend on Grab in Q1 2026?");
+    let summary = ask_next("Can you break that down by category?");
+    assert_eq!(summary.lines, ["Transport   10.10", "Dining   5.20"]);
+    assert_eq!(ask_next("What about DBS?").lines, ["Transport   10.10"]);
+    assert!(ask_next("Show me those transactions").lines[0].contains("GRAB ride"));
+    assert!(
+        ask_next("Only transactions over $10")
+            .text
+            .contains("Spent 10.10")
+    );
+    assert!(
+        ask_next("Only transactions over $11")
+            .text
+            .contains("No matching transactions")
+    );
 }
 
 #[test]
